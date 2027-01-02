@@ -1,3 +1,4 @@
+import { cameraEnter, isHdrCodec, takeCamera } from './hdrRoom.ts';
 import { playFile } from './playFile.ts';
 import { pngMaker } from './pngFrames';
 import { loadPictures, shadePictures } from './textDeco';
@@ -135,7 +136,7 @@ const eachLimited = async <T,>(items: T[], limit: number, work: (item: T, index:
 export const exportVideoMp4 = async ({
   video,
   videoName,
-  inserts,
+  inserts: insertsGiven,
   videoTracks = null,
   insertLimit,
   runs = null,
@@ -159,7 +160,7 @@ export const exportVideoMp4 = async ({
   sound,
   originalDb = null,
   crop = null,
-  looks = [],
+  looks: looksGiven = [],
   cutFx = [],
   v1Fades = [],
   transform = null,
@@ -235,6 +236,26 @@ export const exportVideoMp4 = async ({
   signal?: AbortSignal;
   onProgress?: (progress: VideoExportProgress) => void;
 }): Promise<VideoExportResult> => {
+  // An HDR film: each camera's log goes to HLG by its own light, and the looks work on that (services/hdrRoom.ts). A look on its lane covers the clips over V1 too.
+  const filmed = isHdrCodec(format?.codec) && !still ? looksGiven.map((l) => (l.strength > 0 ? { ...takeCamera(l), from: l } : { look: l, camera: null, from: l })) : null;
+  const looks = filmed ? filmed.map((f) => f.look) : looksGiven;
+  const cameraOn = (filmed ?? []).flatMap(({ camera, from: { start, end } }) => (camera && end > trim.start && start < trim.end ? [{ camera, start: Math.max(start, trim.start), end: Math.min(end, trim.end) }] : []));
+  const clipCamera = new Map<string, string>();
+  // A clip's transition is a layer of its own, by the clip's id and a tilde.
+  const ownId = (id: string) => id.replace(/~+$/, '');
+  const inserts = filmed
+    ? insertsGiven?.map((clip) => {
+        if (clip.still || !clip.look?.strength) {
+          const on = !clip.still && !clip.ownColor && cameraOn.find((c) => c.start <= clip.start + 0.01 && c.end > clip.start + 0.01);
+          if (on) clipCamera.set(clip.id, on.camera);
+          return clip;
+        }
+        const { look, camera } = takeCamera(clip.look);
+        if (!camera) return clip;
+        clipCamera.set(clip.id, camera);
+        return { ...clip, look };
+      })
+    : insertsGiven;
   const id = still ? still.job.id : (await apiJson<{ id: string }>('/video-export', { body: {}, signal, retry: false })).id;
   const base = `/video-export/${encodeURIComponent(id)}`;
   // A still's job is not this call's to drop.
@@ -538,6 +559,7 @@ export const exportVideoMp4 = async ({
       originalDb,
       crop,
       looks: looksForExport(looks, trim.start, trim.end),
+      ...(cameraOn.length > 0 && { enter: cameraOn.map(({ camera, start, end }) => ({ start, end, ...cameraEnter(camera) })) }),
       ...(looks.some((l) => l.noise) && { noise: noiseForExport(looks, trim.start, trim.end) }),
       ...(personOf().length > 0 && { persons: personOf() }),
       ...(cutFx.length > 0 && { cutFx: cutFx.filter((fx) => fx.kind !== 'made' && fx.at + fx.seconds / 2 > trim.start && fx.at - fx.seconds / 2 < trim.end) }),
@@ -586,6 +608,7 @@ export const exportVideoMp4 = async ({
         glitchAmount: layer.glitchAmount,
         motionBlur: layer.motionBlur,
         look: layer.look,
+        ...(clipCamera.has(ownId(layer.id)) && { enter: cameraEnter(clipCamera.get(ownId(layer.id))!) }),
         person: personOf(layer.id)[0],
         slow: layer.slow,
       })),

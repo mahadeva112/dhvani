@@ -1521,10 +1521,11 @@ server.registerTool(
       name: z.string().optional(),
       folder: z.string().optional(),
       quality: z.enum(['high', 'standard', 'small']).optional(),
+      format: z.enum(['h264', 'h265', 'h265x', 'hlg', 'pq', 'av1', 'prores', 'dnxhr', 'vp9']).optional().describe('h264 when left out. h265x has 10 bits. hlg and pq are HDR films, for a video filmed in HDR or in a camera\'s log (a look with a camera): hlg for phones and YouTube, pq (HDR10) for television. prores and dnxhr are masters for editing.'),
     },
     annotations: IN_APP_CHANGE,
   },
-  tool(async ({ projectId, name, folder, quality }) => text(await inApp('export_video', { projectId, name, folder, quality })))
+  tool(async ({ projectId, name, folder, quality, format }) => text(await inApp('export_video', { projectId, name, folder, quality, format })))
 );
 
 server.registerTool(

@@ -10,6 +10,8 @@ import { SmartBinWindow } from './SmartBinWindow';
 import { inSmartBin, isUsed, newRule, readSmartBins, saveSmartBins, sayRules, type SmartBin } from '../services/smartBins';
 import { STILL_SECONDS, mediaKey, mediaLength, mediaName, type MediaItem, type VideoInsert } from '../services/videoEdit';
 
+import { makeSequence, picturesApart, type PictureSequence } from '../services/pictureSequence';
+import { fpsLabel, timecodeFps } from '../services/timecode';
 import { ownSize, playFile } from '../services/playFile';
 import { cannotPlay, makingCopy, readPlayable } from '../services/readPlayable';
 import { AUDIO_ACCEPT, VIDEO_ACCEPT, MEDIA_DRAG_TYPE, draggedMedia, droppedFiles, kindOf } from '../services/timelineMedia';
@@ -275,19 +277,25 @@ export const MediaBin: React.FC<{
     return { used: count, loose: extra };
   }, [inserts, items]);
 
-  const waiting = useRef<{ files: File[]; bin: string }[]>([]);
+  const waiting = useRef<{ files: File[]; bin: string; asOne: PictureSequence[]; asPictures: boolean }[]>([]);
   const currentItems = useRef(items);
   currentItems.current = items;
   useEffect(() => {
     if (busy) return;
     const next = waiting.current.shift();
-    if (next) void bringIn(next.files, next.bin);
+    if (next) void bringIn(next.files, next.bin, next);
   }, [busy]);
 
-  const bringIn = async (files: File[], destination = bin) => {
-    if (!files.length) return;
+  /** Numbered photographs, or a render: the user says which. */
+  const [asked, setAsked] = useState<{ sequences: PictureSequence[]; bin: string } | null>(null);
+  const bringIn = async (given: File[], destination = bin, { asOne = [] as PictureSequence[], asPictures = false } = {}) => {
+    const apart = asPictures ? { sure: [], ask: [], rest: given } : picturesApart(given);
+    const sequences = [...apart.sure, ...asOne];
+    if (apart.ask.length > 0) setAsked({ sequences: apart.ask, bin: destination });
+    let files = apart.rest;
+    if (!files.length && !sequences.length) return;
     if (busy) {
-      waiting.current.push({ files, bin: destination });
+      waiting.current.push({ files: given, bin: destination, asOne, asPictures });
       return;
     }
     setBusy(true);
@@ -295,6 +303,14 @@ export const MediaBin: React.FC<{
     const held = new Set(items.map((item) => mediaKey(item.file)));
     const added: MediaItem[] = [];
     const notes: string[] = [];
+    for (const sequence of sequences) {
+      const what = sequence.frames === 1 ? sequence.name : `${sequence.name}: ${sequence.frames} pictures`;
+      try {
+        files = [...files, await makeSequence(sequence, timecodeFps(), { onShare: (share) => setMessage(`${what}, making ${sequence.frames === 1 ? 'it ready' : 'one video of them'} · ${Math.round(share * 100)}%`) })];
+      } catch (err) {
+        notes.push(`${what} could not be brought in: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
     for (const file of files) {
       const kind = kindOf(file);
       if (!kind) {
@@ -663,7 +679,7 @@ export const MediaBin: React.FC<{
         </div>
       )}
       {/* At the foot, over the files and clear of the last ones: a file being picked or dragged stays where it is */}
-      {((!only && !q && optimize?.status) || message) && (
+      {((!only && !q && optimize?.status) || message || asked) && (
         <div className="absolute inset-x-0 bottom-0 z-10 flex flex-col gap-1.5 rounded-[3px] border border-edge bg-slate-900 px-2 py-1.5">
           {!only && !q && optimize?.status && (
             <p role="status" className="shrink-0 flex items-center gap-1.5 text-[11px] text-slate-300">
@@ -671,6 +687,27 @@ export const MediaBin: React.FC<{
               <span className="flex-1 min-w-0 truncate" title={optimize.status}>{optimize.status}</span>
               {optimize.running && <button type="button" onClick={optimize.run} className="shrink-0 text-slate-400 hover:text-white cursor-default">Stop</button>}
             </p>
+          )}
+          {asked && (
+            <div role="status" className="shrink-0 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-200">
+              <span className="w-full break-words">
+                {asked.sequences.map((s) => `${s.name}: ${s.files.length} numbered pictures`).join(' · ')}. One video at {fpsLabel(timecodeFps())} a second?
+              </span>
+              {([['One video', true], ['Separate pictures', false]] as const).map(([label, one]) => (
+                <button
+                  key={label}
+                  type="button"
+                  onClick={() => {
+                    const { sequences, bin: into } = asked;
+                    setAsked(null);
+                    void bringIn(one ? [] : sequences.flatMap((s) => s.files), into, one ? { asOne: sequences } : { asPictures: true });
+                  }}
+                  className={`h-7 px-2.5 shrink-0 whitespace-nowrap rounded-md text-[11px] font-medium cursor-default ${one ? 'bg-indigo-600 hover:bg-indigo-500 text-white' : 'border border-slate-700 text-slate-200 hover:bg-slate-800'}`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           )}
           {message && (
             <p role="status" className="shrink-0 flex items-start gap-1.5 text-[11px] text-amber-200">
@@ -682,7 +719,7 @@ export const MediaBin: React.FC<{
           )}
         </div>
       )}
-      <div className={`flex-1 min-h-0 overflow-y-auto custom-scrollbar -mr-2 pr-2 ${message || (!only && !q && optimize?.status) ? 'pb-16' : ''}`}>
+      <div className={`flex-1 min-h-0 overflow-y-auto custom-scrollbar -mr-2 pr-2 ${asked ? 'pb-24' : message || (!only && !q && optimize?.status) ? 'pb-16' : ''}`}>
         <ul className={list ? 'flex flex-col -mx-1.5' : 'grid gap-x-2 gap-y-2.5'} style={list ? undefined : { gridTemplateColumns: 'repeat(auto-fill, minmax(104px, 1fr))' }}>
           {/* The dub's own video: always on V1, so it can't be placed or removed. */}
           {showSource &&

@@ -14,6 +14,7 @@ import { ffmpegBinary } from '../lib/media.js';
 import { runWithProgress } from '../lib/smallerVideo.js';
 import { findScenes, LIGHT_SIDES, makeProxyVideo, SCENE_THRESHOLDS } from '../lib/videoAnalyse.js';
 import { diskSpace } from '../lib/diskSpace.js';
+import { makeSequence } from '../lib/pictureSequence.js';
 
 export const videoAnalyseRouter = Router();
 
@@ -148,6 +149,37 @@ videoAnalyseRouter.put(
       const made = await storeSmallerCopy(req, {
         signal: reply.signal,
         make: (input, output, { signal, onProgress }) => makeReversed(input, output, { from, to, signal, onProgress }),
+        onUploaded: () => reply.send({ uploaded: true }),
+        onProgress: reply.progress,
+      });
+      reply.send({ done: true, ...made });
+      res.end();
+    } catch (err) {
+      reply.fail(err);
+    }
+  })
+);
+
+/**
+ * PUT /api/media/sequence?fps=25 — numbered pictures packed in one body
+ * (pictureSequence.js) made into one video, or a single one into a PNG.
+ * Replies with JSON lines, last `{ done: true, id, still, frames, … }`; it is
+ * fetched like a smaller copy.
+ */
+videoAnalyseRouter.put(
+  '/media/sequence',
+  asyncHandler(async (req, res) => {
+    const fps = Number(req.query.fps);
+    if (!(fps >= 1 && fps <= 240)) throw new ApiError('Say how many pictures a second.', { status: 400, code: 'bad_fps' });
+    // The pictures are here twice while the video is made, and it may be as large again.
+    const disk = await diskSpace(os.tmpdir());
+    const needs = Number(req.headers['content-length'] || 0) * 3 + 1024 ** 3;
+    if (disk && disk.freeBytes < needs) throw new ApiError(`There is not enough room on ${disk.drive} to make a video of these pictures.`, { status: 507, code: 'no_room' });
+    const reply = lineReply(req, res);
+    try {
+      const made = await storeSmallerCopy(req, {
+        signal: reply.signal,
+        make: (input, output, how) => makeSequence(input, output, { ...how, fps }),
         onUploaded: () => reply.send({ uploaded: true }),
         onProgress: reply.progress,
       });

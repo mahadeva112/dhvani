@@ -4,7 +4,7 @@ export const MEDIA_DRAG_TYPE = 'application/x-dhvani-media';
 const audio = 'wav wave mp3 flac ogg oga opus m4a aac aif aiff caf weba mka'.split(' ');
 const video = 'mp4 m4v mov webm mkv avi mpeg mpg ts mts m2ts 3gp wmv ogv mxf flv'.split(' ');
 export const AUDIO_ACCEPT = ['audio/*', ...audio.map(ext => '.' + ext)].join(',');
-export const VIDEO_ACCEPT = ['video/*', ...video.map(ext => '.' + ext), 'image/png', 'image/jpeg', 'image/webp', '.gif', '.bmp'].join(',');
+export const VIDEO_ACCEPT = ['video/*', ...video.map(ext => '.' + ext), 'image/png', 'image/jpeg', 'image/webp', '.gif', '.bmp', '.exr', '.dpx', '.tif', '.tiff'].join(',');
 
 export function kindOf(file: Pick<File, 'name' | 'type'>): MediaItem['kind'] | null {
   if (isImageFile(file)) return 'image';

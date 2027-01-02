@@ -5,7 +5,7 @@
  * own presets kept on this computer.
  */
 
-export type ExportCodec = 'h264' | 'h265' | 'h265x' | 'av1' | 'prores' | 'dnxhr' | 'vp9';
+export type ExportCodec = 'h264' | 'h265' | 'h265x' | 'hlg' | 'pq' | 'av1' | 'prores' | 'dnxhr' | 'vp9';
 /** A master for editing: it has no bitrate to set, and its sound is PCM. */
 export const isMasterCodec = (codec: ExportCodec) => codec === 'prores' || codec === 'dnxhr';
 export type ExportQuality = 'small' | 'standard' | 'high';
@@ -59,6 +59,8 @@ export const CODECS: { value: ExportCodec; label: string; ext: 'mp4' | 'mov' | '
   { value: 'h264', label: 'H.264 · MP4', ext: 'mp4', note: 'Plays everywhere' },
   { value: 'h265', label: 'H.265 · MP4', ext: 'mp4', note: 'Same picture, about 40 % smaller' },
   { value: 'h265x', label: 'H.265 10-bit · MP4', ext: 'mp4', note: 'Smooth skies and walls after a grade; for newer phones, TVs and YouTube' },
+  { value: 'hlg', label: 'HDR · H.265 HLG · MP4', ext: 'mp4', note: 'For a video filmed in HDR or in a camera’s log: lights as bright as they were, on phones, TVs and YouTube. An ordinary screen shows it well too' },
+  { value: 'pq', label: 'HDR10 · H.265 PQ · MP4', ext: 'mp4', note: 'The same for televisions and cinemas that ask for HDR10; an ordinary screen shows it grey' },
   { value: 'av1', label: 'AV1 · MP4', ext: 'mp4', note: 'The smallest for the picture; quick with a new graphics card, slow without' },
   { value: 'prores', label: 'ProRes 422 · MOV', ext: 'mov', note: 'A master for editing: large' },
   { value: 'dnxhr', label: 'DNxHR · MOV', ext: 'mov', note: 'A master for Avid and television: large; High has 10 bits' },

@@ -190,7 +190,7 @@ interface Camera {
   /** A recorded value (0–1) as light, mid-grey 0.18. */
   light: (x: number) => number;
 }
-const REC2020: Primaries = [[0.708, 0.292], [0.17, 0.797], [0.131, 0.046]];
+export const REC2020: Primaries = [[0.708, 0.292], [0.17, 0.797], [0.131, 0.046]];
 /** ARRI's LogC4 is one curve of its own numbers. */
 const LOGC4 = (() => {
   const a = (2 ** 18 - 16) / 117.45;
@@ -242,12 +242,12 @@ export const cameraOf = (id: unknown): Camera | undefined => CAMERAS.find((c) =>
 
 const D65: [number, number] = [0.3127, 0.329];
 const REC709: Primaries = [[0.64, 0.33], [0.3, 0.6], [0.15, 0.06]];
-const inverse3 = (a: number[]) => {
+export const inverse3 = (a: number[]) => {
   const c = [a[4] * a[8] - a[5] * a[7], a[2] * a[7] - a[1] * a[8], a[1] * a[5] - a[2] * a[4], a[5] * a[6] - a[3] * a[8], a[0] * a[8] - a[2] * a[6], a[2] * a[3] - a[0] * a[5], a[3] * a[7] - a[4] * a[6], a[1] * a[6] - a[0] * a[7], a[0] * a[4] - a[1] * a[3]];
   const det = a[0] * c[0] + a[1] * c[3] + a[2] * c[6];
   return c.map((v) => v / det);
 };
-const times3 = (a: number[], b: number[]) => [0, 1, 2].flatMap((r) => [0, 1, 2].map((c) => a[r * 3] * b[c] + a[r * 3 + 1] * b[3 + c] + a[r * 3 + 2] * b[6 + c]));
+export const times3 = (a: number[], b: number[]) => [0, 1, 2].flatMap((r) => [0, 1, 2].map((c) => a[r * 3] * b[c] + a[r * 3 + 1] * b[3 + c] + a[r * 3 + 2] * b[6 + c]));
 /** Red, green and blue of these primaries as XYZ, white at D65. */
 export const toXyz = (p: Primaries): number[] => {
   const cols = p.map(([x, y]) => [x / y, 1, (1 - x - y) / y]);

@@ -126,6 +126,7 @@ import { RenderQueueWindow } from './components/RenderQueueWindow';
 import { isQueueRunning, queueItems, setQueueRunning, updateQueueItem } from './services/renderQueue';
 import { isOriginalNeedsStep, isStorageFullError, reportError } from './services/errorPopup';
 import { isHeavyPicture } from './services/heavyVideo';
+import { CODECS, DEFAULT_SETTINGS } from './services/exportPresets';
 import { lightCopies } from './services/lightCopiesApp';
 import { useLightSound } from './components/useLightCopy';
 import { linkFor, onOpenLinked, openLinked, rememberHandle } from './services/fileLinks';
@@ -9081,11 +9082,13 @@ export default function App() {
         handleStepChange(3);
         const requestId = `x${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
         const quality = (['high', 'standard', 'small'] as const).find((q) => q === args.quality) ?? 'standard';
+        const codec = CODECS.find((c) => c.value === args.format)?.value;
+        if (args.format !== undefined && !codec) throw new Error(`format is one of: ${CODECS.map((c) => c.value).join(', ')}.`);
         runAiTask(job.id, 'making the MP4', async () => {
           await dubReady(job.id);
           const result = waitAiExport(requestId);
           window.setTimeout(
-            () => window.dispatchEvent(new CustomEvent('dhvani:ai-export-mp4', { detail: { requestId, jobId: job.id, name: typeof args.name === 'string' ? args.name : '', folder: typeof args.folder === 'string' ? args.folder : '', quality } })),
+            () => window.dispatchEvent(new CustomEvent('dhvani:ai-export-mp4', { detail: { requestId, jobId: job.id, name: typeof args.name === 'string' ? args.name : '', folder: typeof args.folder === 'string' ? args.folder : '', quality, ...(codec && { settings: { ...DEFAULT_SETTINGS, quality, codec } }) } })),
             400
           );
           return result;
