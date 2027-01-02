@@ -1,11 +1,11 @@
 /*
- * Light copies of the Media bin's big videos, kept on this computer by the
- * file each was made from, so they are there again when the project opens and
+ * Light copies of big videos (V1's and the clips': services/lightCopies.ts),
+ * kept on this computer by the file each was made from, so they are there again when the project opens and
  * in every other project with that file (storageService.ts getBinCopy).
  */
 
 /** What they may take together; the ones used longest ago go first. */
-export const BIN_COPIES_MOST = 3 * 1024 ** 3;
+export const BIN_COPIES_MOST = 10 * 1024 ** 3;
 
 export const copiesToDrop = (rows: { id: string; size: number; used: number }[], most = BIN_COPIES_MOST): string[] => {
   let total = rows.reduce((sum, r) => sum + r.size, 0);

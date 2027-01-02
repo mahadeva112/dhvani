@@ -2,7 +2,7 @@ import { apiGetAudio, apiPutBlobLines, DhvaniApiError } from './apiClient';
 
 /*
  * Video edit's auto tools that need ffmpeg (server/lib/videoAnalyse.js):
- * where the shots change (Scene detect), and a light proxy of a big video
+ * where the shots change (Scene detect), and a light copy of a big video
  * to edit with. Both send the video to the app's own server on this
  * computer; nothing leaves it.
  */
@@ -45,20 +45,21 @@ export const findScenes = async (
   return cuts;
 };
 
-export type ProxyHeight = 720 | 540 | 360;
+/** How the name of a light copy ends that has its video's sound, unchanged. */
+export const LIGHT_WITH_SOUND = ' (light, with sound).mp4';
 
-/** A proxy of `video` at `height` lines, picture only, as a File. */
-export const makeProxy = async (
+/** A light copy of `video` to edit with, `side` lines on its shorter side, as a File. `quiet`: made by itself, after other work on the computer. */
+export const makeLightCopy = async (
   video: Blob,
   name: string,
-  height: ProxyHeight,
-  { signal, onProgress }: { signal?: AbortSignal; onProgress?: (p: AnalyseProgress) => void } = {}
+  side: number,
+  { signal, onProgress, quiet = true }: { signal?: AbortSignal; onProgress?: (p: AnalyseProgress) => void; quiet?: boolean } = {}
 ): Promise<File> => {
-  let finished: { id: string } | null = null;
+  let finished: { id: string; sound?: boolean } | null = null;
   let failure: DhvaniApiError | null = null;
   onProgress?.({ phase: 'upload', share: 0 });
   await apiPutBlobLines(
-    `/media/proxy?height=${height}`,
+    `/media/proxy?side=${Math.round(side)}${quiet ? '&quiet=1' : ''}`,
     video,
     (line) => {
       if (line.uploaded || line.encoder) onProgress?.({ phase: 'work', share: 0 });
@@ -69,13 +70,11 @@ export const makeProxy = async (
     { signal }
   );
   if (failure) throw failure;
-  if (!finished) throw new DhvaniApiError('The proxy stopped before it was finished.', { code: 'proxy_failed' });
-  const blob = await apiGetAudio(`/media/smaller/${encodeURIComponent((finished as { id: string }).id)}`, { signal, retry: false });
-  return new File([blob], `${name.replace(/\.[^.]+$/, '')} (proxy).mp4`, { type: 'video/mp4' });
+  if (!finished) throw new DhvaniApiError('The light copy stopped before it was finished.', { code: 'proxy_failed' });
+  const { id, sound } = finished as { id: string; sound?: boolean };
+  const blob = await apiGetAudio(`/media/smaller/${encodeURIComponent(id)}`, { signal, retry: false });
+  return new File([blob], `${name.replace(/\.[^.]+$/, '')}${sound ? LIGHT_WITH_SOUND : ' (light).mp4'}`, { type: 'video/mp4' });
 };
-
-/** The proxy height for a video `height` lines tall: about a quarter of its pixels, never above 720; null when it is small already. */
-export const proxyHeightFor = (height: number): ProxyHeight | null => (height > 1440 ? 720 : height > 720 ? 540 : height > 540 ? 360 : null);
 
 /** The stretch [from, to] of `video` backwards, its sound too, as a File; and the stretch it took. */
 export const makeReversed = async (

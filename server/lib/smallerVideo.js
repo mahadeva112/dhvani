@@ -94,10 +94,17 @@ const ENCODER_LISTS = { h264: ENCODERS, h265: HEVC_ENCODERS, h265x: HEVC10_ENCOD
 const encodersByKind = new Map();
 
 /** Runs ffmpeg, reporting each `-progress` block's out_time in seconds; aborting `signal` kills it. */
-export const runWithProgress = (binary, args, { signal, onTime } = {}) =>
+export const runWithProgress = (binary, args, { signal, onTime, quiet = false } = {}) =>
   new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(cancelledError('ffmpeg'));
     const child = spawn(binary, args);
+    if (quiet && child.pid) {
+      try {
+        os.setPriority(child.pid, os.constants.priority.PRIORITY_BELOW_NORMAL);
+      } catch {
+        // Over already, or not allowed here: it runs as any other.
+      }
+    }
     // Stopped, it settles only once ffmpeg has exited: on Windows its files cannot be deleted while it holds them.
     const onAbort = () => child.kill('SIGKILL');
     signal?.addEventListener('abort', onAbort, { once: true });

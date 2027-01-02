@@ -404,7 +404,7 @@ export const deleteProxyVideo = async (jobId: string): Promise<void> => {
   await reviewVideoRequest("readwrite", (store) => store.delete(proxyKey(jobId)));
 };
 
-/** A big video of the Media bin has a light copy of it here, by the file it was made from (services/binCopies.ts). */
+/** A big video has a light copy of it here, by the file it was made from (services/lightCopies.ts, binCopies.ts). */
 const BIN_COPY = "#bin:";
 type BinCopyRow = { id: string; file: Blob; name: string; used: number };
 export const getBinCopy = async (of: string): Promise<File | null> => {
@@ -413,6 +413,9 @@ export const getBinCopy = async (of: string): Promise<File | null> => {
   // Used now: the ones not used for longest are the first to go.
   void reviewVideoRequest("readwrite", (store) => store.put({ ...row, used: Date.now() })).catch(() => undefined);
   return row.file instanceof File ? row.file : new File([row.file], row.name || "Copy.mp4", { type: "video/mp4" });
+};
+export const deleteBinCopy = async (of: string): Promise<void> => {
+  await reviewVideoRequest("readwrite", (store) => store.delete(BIN_COPY + of));
 };
 export const saveBinCopy = async (of: string, file: File): Promise<void> => {
   await reviewVideoRequest("readwrite", (store) => store.put({ id: BIN_COPY + of, file, name: file.name, used: Date.now() }));

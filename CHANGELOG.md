@@ -7,6 +7,13 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### The picture and the playhead go together
+
+- **The playhead ran on and the video stood on one frame,** for seconds, after a jump or a cut in V1. In a big video, or one with few key frames, a jump is decoded from the last key frame on. Such videos now get a **light copy by themselves** while you work (720 lines, a key frame every half second), V1's first and then the clips', and every viewer plays from it. The MP4 and everything that reads the video still use the original. Viewer › ⋯ has "Light copies by themselves" and "Play the light copies"; the Media bin shows one being made (`services/lightCopies.ts`).
+- **Play and every jump started half a second to two seconds late** in such a video, as its sound waited for the picture too. The copy has the same sound, packet for packet, and the player takes it from there.
+- While there is no copy yet: a jump that lands late is caught up by playing fast for a moment instead of jumping again and again, and a cut in V1 waits for its next piece instead of decoding it twice (`services/videoFollow.ts`).
+- A picture with clear parts is never copied, none is made with under 8 GB free, and the copies take 10 GB at most: the ones used longest ago go first. The Proxy button is gone, as they make themselves.
+
 ### A video that did not open is opened again
 
 - **A video exported again, moved or deleted on disk while its project was open** left "This video's format can't play here" in its place until the project was opened again. Dhvani now opens it from the copy it keeps, by itself, within a second; clips on the tracks too (`components/useOpenAgain.ts`).

@@ -4,6 +4,8 @@ import { ApiError } from '../errors.js';
 import { logger } from '../logger.js';
 import { cancelledError } from './http.js';
 import { ffmpegBinary, mediaReport } from './media.js';
+import { pictureFormat } from './arrangeVideo.js';
+import { matrixOf } from './colourMatrix.js';
 import { readStreams, runWithProgress, workingEncoders } from './smallerVideo.js';
 
 /*
@@ -110,39 +112,66 @@ export const findScenes = async (input, { threshold = SCENE_THRESHOLDS.normal, s
   return { cuts, duration };
 };
 
-/** The heights a proxy can be made at. */
-export const PROXY_HEIGHTS = [720, 540, 360];
-const PROXY_BITRATE = { 720: 2_500_000, 540: 1_500_000, 360: 800_000 };
+/** How many lines the shorter side of a light copy may have. */
+export const LIGHT_SIDES = { least: 240, most: 1080 };
+/** Bits a second for a copy of this many pixels at this many frames a second: 4 Mbit for 1280×720 at 25. */
+export const lightRate = (width, height, fps = 25) => Math.round(Math.max(500_000, 4_000_000 * ((width * height) / (1280 * 720)) * Math.max(1, fps / 30) ** 0.6));
+/** A picture with clear parts, from its `-i` report: a copy in H.264 would lose them. */
+export const hasClearParts = (report = '') => /Video:[^\n]*\b(yuva\w*|rgba\w*|bgra\w*|argb|abgr|gbrap\w*|ya\d+\w*|pal8)\b/.test(report) || /alpha_mode\s*:\s*1/i.test(report);
 
-/** The ffmpeg arguments for a proxy: picture only, small, a keyframe every half second so seeking is quick. */
-export const proxyArgs = (input, output, height, encoder) => [
+/**
+ * How a light copy takes its video's sound along, so that the sound jumps as
+ * quickly as the picture: the very same packets, or the same samples in FLAC.
+ * Null when it cannot be had unchanged, or there is a choice of sounds.
+ */
+export const lightSound = (report = '') => {
+  const sounds = report.match(/Stream #\d+:\d+[^\n]*: Audio: \w+/g) ?? [];
+  if (sounds.length !== 1) return null;
+  const codec = /Audio: (\w+)/.exec(sounds[0])[1];
+  if (codec === 'aac' || codec === 'mp3') return ['-c:a', 'copy'];
+  return /^(pcm_|flac$|alac$)/.test(codec) ? ['-c:a', 'flac', '-strict', '-2'] : null;
+};
+
+/** The ffmpeg arguments for a light copy: small, a key frame each half second so a jump in it is quick, its sound untouched (`sound`) or left out. */
+export const proxyArgs = (input, output, { side, rate, encoder, colour = [], sound = null }) => [
   '-hide_banner', '-loglevel', 'error', '-nostats', '-progress', 'pipe:1',
-  ...(encoder.name==='libx264'?[]:['-hwaccel','auto']),
+  ...(encoder.name === 'libx264' ? [] : ['-hwaccel', 'auto']),
   '-i', input,
-  '-map', '0:v:0', '-an', '-sn', '-dn',
-  '-vf', `scale=-2:${height},format=${encoder.pix}`,
-  // Every frame at its own time, as the original: the proxy plays on the same clock.
+  '-map', '0:v:0', ...(sound ? ['-map', '0:a:0', ...sound] : ['-an']), '-sn', '-dn',
+  // The shorter side, whichever way round it is shown.
+  '-vf', `scale=w='if(gt(iw,ih),-2,${side})':h='if(gt(iw,ih),${side},-2)',format=${encoder.pix}`,
+  // Every frame at its own time, as the original: the copy plays on the same clock.
   '-fps_mode', 'passthrough',
-  '-c:v', encoder.name, ...encoder.args(PROXY_BITRATE[height]).map(String),
+  '-c:v', encoder.name, ...encoder.args(rate).map(String),
   '-g', '12', '-keyint_min', '1',
+  // A file that does not say its colours is taken by its size, and the copy has another: it says what the original was taken for.
+  ...colour,
   '-movflags', '+faststart',
   '-y', output,
 ];
 
 /**
- * Makes `output` a proxy of `input`: the same picture, `height` lines,
- * no sound. Only for editing; exports always read the original. Refuses
- * (422) a video that is no bigger than the proxy would be.
+ * Makes `output` a light copy of `input` to edit with: the same picture, its
+ * shorter side `side` lines, its sound as it is where that can be. Exports
+ * always read the original.
+ * `quiet`: made by itself while the user works, so after everything else on
+ * the computer. Refuses (422) a picture with clear parts.
  */
-export const makeProxyVideo = async (input, output, { height = 540, signal, onProgress, onEncoder } = {}) => {
-  if (!PROXY_HEIGHTS.includes(height)) throw new ApiError('Pick 720p, 540p or 360p.', { status: 400, code: 'bad_height' });
+export const makeProxyVideo = async (input, output, { side = 720, quiet = false, signal, onProgress, onEncoder } = {}) => {
   const binary = await ffmpegBinary();
-  if (!binary) throw new ApiError('Making a proxy needs ffmpeg.', { status: 503, code: 'ffmpeg_missing' });
-  const streams = readStreams((await mediaReport(input)) || '');
-  if (!streams.videoCodec || !streams.height) throw new ApiError('This file has no picture to make a proxy of.', { status: 422, code: 'no_video' });
-  if (streams.height <= height) {
-    throw new ApiError(`This video is ${streams.height}p already: a ${height}p proxy would not be lighter.`, { status: 422, code: 'already_small' });
-  }
+  if (!binary) throw new ApiError('Making a light copy needs ffmpeg.', { status: 503, code: 'ffmpeg_missing' });
+  const report = (await mediaReport(input)) || '';
+  const streams = readStreams(report);
+  if (!streams.videoCodec || !streams.height) throw new ApiError('This file has no picture to make a light copy of.', { status: 422, code: 'no_video' });
+  if (hasClearParts(report)) throw new ApiError('This picture has clear parts, which a light copy would lose.', { status: 422, code: 'has_alpha' });
+  const lines = Math.round(Math.min(side, streams.width, streams.height) / 2) * 2;
+  const share = lines / Math.min(streams.width, streams.height);
+  const fps = Number(/, ([\d.]+) fps/.exec(report)?.[1]) || 25;
+  const rate = lightRate(streams.width * share, streams.height * share, fps);
+  const said = pictureFormat(report).colour;
+  const taken = matrixOf(report, streams.height) === 'bt709' ? 'bt709' : 'smpte170m';
+  const colour = said.includes('-colorspace') ? said : ['-colorspace', taken, '-color_primaries', taken, '-color_trc', taken];
+  const sound = lightSound(report);
   const encoders = await workingEncoders();
   if (encoders.length === 0) throw new ApiError('No video encoder works here.', { status: 503, code: 'no_encoder' });
   let lastError = null;
@@ -150,26 +179,21 @@ export const makeProxyVideo = async (input, output, { height = 540, signal, onPr
     onEncoder?.(encoder.label);
     onProgress?.(0);
     try {
-      await runWithProgress(binary, proxyArgs(input, output, height, encoder), {
+      await runWithProgress(binary, proxyArgs(input, output, { side: lines, rate, encoder, colour, sound }), {
         signal,
+        quiet,
         onTime: (seconds) => {
           if (streams.duration > 0) onProgress?.(Math.min(0.999, seconds / streams.duration));
         },
       });
       onProgress?.(1);
-      return {
-        encoder: encoder.label,
-        height,
-        width: Math.round(((streams.width / streams.height) * height) / 2) * 2,
-        duration: streams.duration,
-        source: { width: streams.width, height: streams.height },
-      };
+      return { encoder: encoder.label, side: lines, sound: sound !== null, duration: streams.duration, source: { width: streams.width, height: streams.height } };
     } catch (err) {
       if (signal?.aborted) throw err;
       lastError = err;
       await fs.promises.rm(output, { force: true }).catch(() => {});
-      logger.warn(`${encoder.name} could not make the proxy (${String(err.message).slice(0, 200)}); trying the next encoder.`);
+      logger.warn(`${encoder.name} could not make the light copy (${String(err.message).slice(0, 200)}); trying the next encoder.`);
     }
   }
-  throw new ApiError(`The proxy could not be made: ${lastError?.message?.slice(0, 300) || 'unknown error'}`, { status: 500, code: 'proxy_failed' });
+  throw new ApiError(`The light copy could not be made: ${lastError?.message?.slice(0, 300) || 'unknown error'}`, { status: 500, code: 'proxy_failed' });
 };

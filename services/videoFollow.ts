@@ -14,6 +14,13 @@
  * the picture shook. The drift is smoothed first, a correction starts only
  * past START and runs until the picture is back on the clock, and a rate is
  * held for a while before another is set.
+ *
+ * In a file with few key frames one seek can take seconds: the picture is
+ * decoded from the last key frame on. It was aimed at most 0.6 s ahead then,
+ * so it always landed late and was asked for again at once: the playhead ran
+ * on and the picture stood on one frame (user report, 2027-01-02). Now a seek
+ * that lands behind the clock is caught up by playing fast, one that lands
+ * ahead waits there, and the next is aimed as far ahead as the last one took.
  */
 
 /** The parts of a <video> element this reads and sets. */
@@ -40,6 +47,12 @@ export interface FollowState {
   /** The clock's last reading while playing, and when it last moved (performance.now()); null when not playing. */
   clockTime: number | null;
   clockMovedAt: number;
+  /** A seek has landed and nothing was read since. */
+  landed: boolean;
+  /** Landed ahead of the clock: how far it still is, seconds, while it waits there. */
+  hold: number | null;
+  /** Landed behind: how far it was, and when that was read, while it plays fast to catch up. */
+  chase: { behind: number; at: number } | null;
 }
 
 export const createFollowState = (): FollowState => ({
@@ -51,6 +64,9 @@ export const createFollowState = (): FollowState => ({
   rateAt: Number.NEGATIVE_INFINITY,
   clockTime: null,
   clockMovedAt: 0,
+  landed: false,
+  hold: null,
+  chase: null,
 });
 
 /** Drift this small is the picture on the clock: a correction ends here. */
@@ -71,6 +87,19 @@ const SMOOTH = 0.25;
 const RATE_HOLD = 300;
 /** A clock that has not moved for this long, ms, while playing has stalled (its audio is waiting for data). */
 export const STALL = 150;
+/** A seek is aimed at most this far ahead, seconds. */
+export const LEAD_MOST = 8;
+/** Landed further behind than this, it catches up by playing fast, unless it is further than CHASE_MOST. */
+const CHASE_FROM = 0.1;
+export const CHASE_MOST = 6;
+/** How fast, at most: times the clock's rate. */
+const CHASE_RATE = 4;
+/** Is it gaining? Looked at this often, ms; a computer that cannot decode that fast seeks again instead. */
+export const CHASE_LOOK = 700;
+/** The slowest a browser plays: as good as standing still. */
+const SLOWEST = 0.0625;
+/** A clock read this much elsewhere than it should be was moved by hand. */
+const MOVED = 0.25;
 /** A paused picture is put on the exact frame. */
 const PAUSED_TOLERANCE = 1 / 60;
 
@@ -90,6 +119,11 @@ const forget = (state: FollowState) => {
   state.drift = null;
   state.catching = false;
 };
+const settle = (state: FollowState) => {
+  state.landed = false;
+  state.hold = null;
+  state.chase = null;
+};
 
 /**
  * Moves `v` toward `target` (seconds in its file). `playing` says whether the
@@ -104,10 +138,11 @@ export const followClock = (
   state: FollowState,
   now: number = performance.now(),
   duration: number = Number.POSITIVE_INFINITY
-): 'wait' | 'seek' | 'rate' | 'still' => {
+): 'wait' | 'seek' | 'rate' | 'still' | 'hold' | 'chase' => {
   if (v.readyState < 1 || v.seeking) return 'wait';
   if (!playing) {
     forget(state);
+    settle(state);
     if (v.playbackRate !== base) v.playbackRate = base;
     if (Math.abs(v.currentTime - target) <= PAUSED_TOLERANCE) return 'still';
     state.seekAskedAt = now;
@@ -115,9 +150,37 @@ export const followClock = (
     return 'seek';
   }
   const raw = v.currentTime - target;
+  if (state.landed) {
+    settle(state);
+    if (raw > START && raw <= LEAD_MOST * base) state.hold = raw;
+    else if (raw < -CHASE_FROM && raw >= -CHASE_MOST) state.chase = { behind: -raw, at: now };
+  }
+  if (state.hold !== null) {
+    // The clock comes to it; one moved back by hand does not.
+    if (raw > ON_CLOCK && raw <= state.hold + MOVED) {
+      state.hold = Math.min(state.hold, raw);
+      forget(state);
+      if (v.playbackRate !== SLOWEST) v.playbackRate = SLOWEST;
+      return 'hold';
+    }
+    state.hold = null;
+  }
+  if (state.chase) {
+    const behind = -raw;
+    const slow = now - state.chase.at >= CHASE_LOOK && behind > state.chase.behind * 0.75;
+    if (behind > ON_CLOCK && behind <= state.chase.behind + MOVED && !slow) {
+      if (now - state.chase.at >= CHASE_LOOK) state.chase = { behind, at: now };
+      forget(state);
+      const rate = Math.min(16, base * Math.min(CHASE_RATE, 1 + Math.ceil(behind * 6) / 2));
+      if (v.playbackRate !== rate) v.playbackRate = rate;
+      return 'chase';
+    }
+    state.chase = null;
+  }
   if (Math.abs(raw) > JUMP) {
     // Seek ahead by as long as a seek takes, so it lands where the clock is by then.
-    const lead = Math.min(0.6, state.seekLag) * base;
+    // Near the end of the file, or of its piece, no further than half of what is left: the rest is caught up.
+    const lead = Math.min(Math.min(LEAD_MOST, state.seekLag) * base, Math.max(0.15, (duration - target) / 2));
     forget(state);
     state.seekAskedAt = now;
     if (v.playbackRate !== base) v.playbackRate = base;
@@ -169,7 +232,9 @@ export const clockStalled = (state: FollowState, clock: number, playing: boolean
 /** Call on the video's `seeked`: learns how long seeks on this file take. */
 export const seekLanded = (state: FollowState, now: number = performance.now()) => {
   if (state.seekAskedAt === null) return;
-  const took = Math.min(1, Math.max(0, (now - state.seekAskedAt) / 1000));
-  state.seekLag = state.seekLag * 0.5 + took * 0.5;
+  const took = Math.min(LEAD_MOST, Math.max(0, (now - state.seekAskedAt) / 1000));
+  // A slow one is learned at once: aimed short, the next would land late as well.
+  state.seekLag = took > state.seekLag ? took : state.seekLag * 0.5 + took * 0.5;
   state.seekAskedAt = null;
+  state.landed = true;
 };

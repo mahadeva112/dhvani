@@ -1,225 +1,20 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Loader2, ScanFace, ScanLine, Square, Zap } from 'lucide-react';
 import { Select } from './Select';
-import { deleteProxyVideo, getProxyVideo, saveProxyVideo } from '../services/storageService';
-import { findScenes, makeProxy, proxyHeightFor, SCENE_LEVELS, type AnalyseProgress, type SceneLevel } from '../services/videoAnalyse';
+import { findScenes, SCENE_LEVELS, type AnalyseProgress, type SceneLevel } from '../services/videoAnalyse';
 import { reframeKeys, sampleTimes, subjectIn, trackKeys, type SubjectSample } from '../services/autoReframe';
 import { cutPerson, loadPersonCutout, openHiddenVideo, seekVideo } from '../services/personCutout';
 import type { FrameKey } from '../services/videoFrame';
 
 /*
  * Video edit's auto tools (pack 8): Scene detect (cut V1 where the shots
- * change), Auto reframe (the Frame follows the speaker), and a Proxy (a
- * light copy of a big video to edit with; exports read the original).
+ * change) and Auto reframe (the Frame follows the speaker). The light copies
+ * once made here on a button (Proxy) make themselves: services/lightCopies.ts.
  */
 
 const isStop = (err: unknown) => err instanceof DOMException && err.name === 'AbortError';
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
 const pct = (p: AnalyseProgress | number) => `${Math.round((typeof p === 'number' ? p : p.share) * 100)}%`;
-
-/** Names the video a proxy was made from: a proxy of a video since replaced is not used. */
-const fileTag = (file: Blob & { name?: string; lastModified?: number }) => `${file.name ?? ''}|${file.size}|${file.lastModified ?? 0}`;
-
-/* ------------------------------------ Proxy ------------------------------------ */
-
-export interface VideoProxy {
-  /** 'none': none made; 'making': being made; 'ready': made (and used while `on`). */
-  state: 'none' | 'making' | 'ready';
-  progress: AnalyseProgress | null;
-  /** The proxy's URL while it is ready and on, else null: the Program plays it in place of the original. */
-  url: string | null;
-  on: boolean;
-  setOn: (on: boolean) => void;
-  /** The proxy file, for work that only reads the picture (Scene detect). */
-  file: File | null;
-  /** No proxy needed: the video is small already (the height it is). */
-  smallAlready: number | null;
-  error: string | null;
-  make: () => void;
-  stop: () => void;
-  remove: () => void;
-}
-
-/**
- * The project's proxy: read back with the project, made on asking, kept
- * beside its review video. `videoFile` gives the original (the review video
- * or the upload); `videoHeight` is its height, once known.
- */
-export const useVideoProxy = (projectId: string | undefined, videoFile: (() => Promise<Blob | null>) | undefined, videoHeight: number | null): VideoProxy => {
-  const [file, setFile] = useState<File | null>(null);
-  const [url, setUrl] = useState<string | null>(null);
-  const [progress, setProgress] = useState<AnalyseProgress | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [on, setOnState] = useState(() => localStorage.getItem('dhvani.proxyOff') !== '1');
-  const abort = useRef<AbortController | null>(null);
-  const getFile = useRef(videoFile);
-  getFile.current = videoFile;
-
-  const urlRef = useRef<string | null>(null);
-  const show = useCallback((next: File | null) => {
-    if (urlRef.current) URL.revokeObjectURL(urlRef.current);
-    urlRef.current = next ? URL.createObjectURL(next) : null;
-    setFile(next);
-    setUrl(urlRef.current);
-  }, []);
-
-  // The proxy kept with the project, when it was made from the video the project has now.
-  useEffect(() => {
-    let live = true;
-    if (!projectId) return;
-    void (async () => {
-      const [kept, original] = await Promise.all([getProxyVideo(projectId).catch(() => null), getFile.current?.().catch(() => null) ?? null]);
-      if (!live || !kept) return;
-      if (original && kept.of !== fileTag(original as Blob & { name?: string })) {
-        void deleteProxyVideo(projectId).catch(() => undefined);
-        return;
-      }
-      show(kept.file);
-    })();
-    return () => {
-      live = false;
-      abort.current?.abort();
-    };
-  }, [projectId, show]);
-  useEffect(
-    () => () => {
-      if (urlRef.current) URL.revokeObjectURL(urlRef.current);
-    },
-    []
-  );
-
-  const make = useCallback(() => {
-    if (abort.current || !projectId) return;
-    const height = videoHeight ? proxyHeightFor(videoHeight) : 540;
-    if (!height) return;
-    const controller = new AbortController();
-    abort.current = controller;
-    setError(null);
-    setProgress({ phase: 'upload', share: 0 });
-    void (async () => {
-      try {
-        const original = await getFile.current?.();
-        if (!original) throw new Error('The video is not here to make a proxy of.');
-        const made = await makeProxy(original, (original as File).name || 'Video', height, { signal: controller.signal, onProgress: setProgress });
-        await saveProxyVideo(projectId, made, fileTag(original as Blob & { name?: string }));
-        show(made);
-      } catch (err) {
-        if (!isStop(err) && !controller.signal.aborted) setError(message(err));
-      } finally {
-        if (abort.current === controller) abort.current = null;
-        setProgress(null);
-      }
-    })();
-  }, [projectId, videoHeight, show]);
-
-  const stop = useCallback(() => abort.current?.abort(), []);
-  const remove = useCallback(() => {
-    if (projectId) void deleteProxyVideo(projectId).catch(() => undefined);
-    show(null);
-  }, [projectId, show]);
-  const setOn = useCallback((next: boolean) => {
-    setOnState(next);
-    try {
-      localStorage.setItem('dhvani.proxyOff', next ? '0' : '1');
-    } catch {
-      /* not kept */
-    }
-  }, []);
-
-  return {
-    state: progress ? 'making' : file ? 'ready' : 'none',
-    progress,
-    url: file && on ? url : null,
-    on,
-    setOn,
-    file,
-    smallAlready: videoHeight && !proxyHeightFor(videoHeight) ? videoHeight : null,
-    error,
-    make,
-    stop,
-    remove,
-  };
-};
-
-/** The Proxy chip over the Program: make one, see it being made, turn it on and off. */
-export const ProxyChip: React.FC<{ proxy: VideoProxy; className: string }> = ({ proxy, className }) => {
-  const [menu, setMenu] = useState(false);
-  const box = useRef<HTMLSpanElement>(null);
-  useEffect(() => {
-    if (!menu) return;
-    const away = (e: PointerEvent) => {
-      if (!box.current?.contains(e.target as Node)) setMenu(false);
-    };
-    window.addEventListener('pointerdown', away, true);
-    return () => window.removeEventListener('pointerdown', away, true);
-  }, [menu]);
-  if (proxy.state === 'making' && proxy.progress) {
-    return (
-      <button
-        type="button"
-        onClick={proxy.stop}
-        title={`${proxy.progress.phase === 'upload' ? 'Sending the video to make its proxy' : 'Making the proxy'} · click to stop`}
-        className={`${className} gap-1 px-1.5 text-[10px] font-bold text-amber-100 bg-amber-500/20`}
-      >
-        <Loader2 className="w-3 h-3 animate-spin" />
-        {proxy.progress.phase === 'upload' ? 'Proxy…' : `Proxy ${pct(proxy.progress)}`}
-      </button>
-    );
-  }
-  if (proxy.state === 'none') {
-    return (
-      <button
-        type="button"
-        onClick={proxy.make}
-        disabled={proxy.smallAlready !== null}
-        title={
-          proxy.error
-            ? `The proxy could not be made: ${proxy.error} · click to try again`
-            : proxy.smallAlready !== null
-              ? `This video is ${proxy.smallAlready}p: light enough to edit as it is`
-              : 'Make a proxy: a light copy to edit with, so a big video plays and scrubs smoothly. Exports still use the original.'
-        }
-        className={`${className} gap-1 px-1.5 text-[10px] font-bold ${proxy.error ? 'text-rose-200' : 'text-slate-400'}`}
-      >
-        <Zap className="w-3 h-3" />
-        Proxy
-      </button>
-    );
-  }
-  return (
-    <span ref={box} className="relative inline-flex">
-      <button
-        type="button"
-        aria-pressed={proxy.on}
-        onClick={() => proxy.setOn(!proxy.on)}
-        onContextMenu={(e) => {
-          e.preventDefault();
-          setMenu(true);
-        }}
-        title={proxy.on ? 'Editing with the proxy (exports use the original) · click to see the original · right-click to delete it' : 'Showing the original · click to edit with the proxy · right-click to delete it'}
-        className={`${className} gap-1 px-1.5 text-[10px] font-bold ${proxy.on ? 'text-emerald-100 bg-emerald-500/25' : 'text-slate-400'}`}
-      >
-        <Zap className="w-3 h-3" />
-        Proxy
-      </button>
-      {menu && (
-        <span role="menu" className="absolute right-0 top-full mt-1 z-50 w-44 rounded-md border border-edge bg-[#1b1c21] py-1 shadow-xl">
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => {
-              setMenu(false);
-              proxy.remove();
-            }}
-            className="w-full text-left px-3 py-1.5 text-[12px] text-rose-200 hover:bg-white/5 cursor-default"
-          >
-            Delete the proxy
-          </button>
-        </span>
-      )}
-    </span>
-  );
-};
 
 /* --------------------------------- Scene detect --------------------------------- */
 
@@ -234,7 +29,7 @@ export interface ShotFinder {
   stop: () => void;
 }
 
-/** Finds where the shots change in the video (the proxy when there is one: the same times, far quicker) and hands them to `onFound`, which cuts V1 and says how many cuts were new. */
+/** Finds where the shots change in the video (its light copy when there is one: the same times, far quicker) and hands them to `onFound`, which cuts V1 and says how many cuts were new. */
 export const useShotFinder = (video: () => Promise<Blob | null>, onFound: (cuts: number[]) => number): ShotFinder => {
   const [progress, setProgress] = useState<AnalyseProgress | null>(null);
   const [found, setFound] = useState<{ changes: number; added: number } | null>(null);

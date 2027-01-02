@@ -123,6 +123,8 @@ import { RenderQueueWindow } from './components/RenderQueueWindow';
 import { isQueueRunning, queueItems, setQueueRunning, updateQueueItem } from './services/renderQueue';
 import { isOriginalNeedsStep, isStorageFullError, reportError } from './services/errorPopup';
 import { isHeavyPicture } from './services/heavyVideo';
+import { lightCopies } from './services/lightCopiesApp';
+import { useLightCopy } from './components/useLightCopy';
 import { linkFor, onOpenLinked, openLinked, rememberHandle } from './services/fileLinks';
 import {
   synthesizeSpeech,
@@ -2382,10 +2384,23 @@ export default function App() {
   );
 
   // Audio source & synth URLs
-  const sourceAudioUrl = useMemo(() => {
+  const sourceFileUrl = useMemo(() => {
     if (!activeJob?.file) return null;
     return URL.createObjectURL(activeJob.file);
   }, [activeJob?.file]);
+  /*
+   * In a big video a jump in the sound waits for the picture's key frame too:
+   * Play and every click on the ruler stood for half a second to two. Its light
+   * copy has the same sound, packet for packet, and jumps at once; it takes
+   * over when the player stands still.
+   */
+  const sourceLight = useLightCopy(activeJob?.file);
+  const lightSound = sourceLight.sound ? sourceLight.url : null;
+  const [soundFrom, setSoundFrom] = useState<string | null>(null);
+  useEffect(() => {
+    if (soundFrom !== lightSound && !isPlaying) setSoundFrom(lightSound);
+  }, [soundFrom, lightSound, isPlaying]);
+  const sourceAudioUrl = lightSound && soundFrom === lightSound ? lightSound : sourceFileUrl;
 
   /*
    * The second track: the synced dub once there is one, else the dub of a
@@ -3122,6 +3137,9 @@ export default function App() {
       const playing = isPlayingRef.current && inMode(el);
       if (!revive(el)) {
         if (el.readyState >= 1) logToBackend(`Player: the sound failed again and again and was stopped (${why}).`);
+        // It was the light copy's: the video's own plays again.
+        const copied = queueRef.current.find((job) => job.id === activeJobIdRef.current)?.file;
+        if (copied && lightCopies.of(copied).url === el.getAttribute('src')) void lightCopies.remove(copied);
         // The button must not say it plays when nothing can.
         if (playing) pauseAll();
         return;

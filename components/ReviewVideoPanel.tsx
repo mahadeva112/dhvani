@@ -11,6 +11,8 @@ import { isVideoFile } from '../services/davinciExport';
 import { noteVideo, noteVideoNotRead, videoErrorText } from '../services/videoWatch';
 import { notTooOften, revive } from '../services/mediaRevive';
 import { useOpenAgain } from './useOpenAgain';
+import { useLightCopy, useLightPlay } from './useLightCopy';
+import { lightCopies } from '../services/lightCopiesApp';
 import { useVideoWatch } from './useVideoWatch';
 
 /**
@@ -21,6 +23,8 @@ export type ReviewVideo = {
   url: string;
   name: string;
   fromUpload?: boolean;
+  /** The file itself: the viewers play its light copy when there is one (services/lightCopies.ts). */
+  file?: File;
   /**
    * Gives it a new `url`, from the copy the app keeps when its own file cannot
    * be read any more. False when it stays as it is: there is nothing else to
@@ -76,7 +80,7 @@ export const useProjectReviewVideo = (projectId: string | undefined, upload: Fil
       return;
     }
     const url = URL.createObjectURL(uploadVideo);
-    setFromUpload({ url, name: uploadVideo.name, fromUpload: true, reopen });
+    setFromUpload({ url, name: uploadVideo.name, fromUpload: true, file: uploadVideo, reopen });
     return () => URL.revokeObjectURL(url);
   }, [uploadVideo, turn]);
   return {
@@ -115,7 +119,7 @@ export const useReviewVideo = (projectId: string | undefined) => {
     if (urlRef.current) URL.revokeObjectURL(urlRef.current);
     fileRef.current = file;
     urlRef.current = file ? URL.createObjectURL(file) : null;
-    setVideo(file && urlRef.current ? { url: urlRef.current, name: file.name, reopen } : null);
+    setVideo(file && urlRef.current ? { url: urlRef.current, name: file.name, file, reopen } : null);
   }, []);
   /** Removes the video from the project: it is gone after a restart and from its project file. */
   const clear = useCallback(() => {
@@ -269,6 +273,8 @@ export const ReviewPicture: React.FC<
   /** The piece the spare one is ready for, and the piece shown. */
   const ready = useRef<V1Run | null>(null);
   const shown = useRef<V1Run | null>(null);
+  /** The piece whose first frame had not come when its cut did: it is waited for, and the last frame before the cut stays. */
+  const late = useRef<V1Run | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const effects = useV1Effects(fx);
   const [error, setError] = useState<NotShown | null>(null);
@@ -276,14 +282,55 @@ export const ReviewPicture: React.FC<
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
   const followState = useRef(createFollowState());
   const lastTime = useRef(currentTime);
-  const watch = useVideoWatch('the project\'s video', video.url, () => ref.current);
-  const opening = useOpenAgain(video.url, {
+
+  // What plays: the light copy when there is one, else the file itself.
+  const light = useLightCopy(video.file);
+  const best = useLightPlay() && light.url ? light.url : video.url;
+  const [using, setUsing] = useState({ of: video.url, url: best });
+  const url = using.of === video.url ? using.url : best;
+  /** The file's own picture fell behind while its copy was there: the copy does not wait for a stop any more. */
+  const [behind, setBehind] = useState(false);
+  /** The frame that was there, over the picture while the other file opens: changing them shows nothing. */
+  const still = useRef<HTMLCanvasElement>(null);
+  const hideStill = () => {
+    if (still.current) still.current.style.visibility = 'hidden';
+  };
+  useEffect(() => {
+    if (using.of === video.url && using.url === best) return;
+    if (using.of === video.url) {
+      // A picture that plays well is left alone until it stops.
+      if (isPlaying && !behind && using.url === video.url) return;
+      const v = ref.current;
+      const c = still.current;
+      if (v && c && v.readyState >= 2 && v.videoWidth && v.style.visibility !== 'hidden') {
+        c.width = v.videoWidth;
+        c.height = v.videoHeight;
+        c.getContext('2d')?.drawImage(v, 0, 0);
+        c.style.filter = v.style.filter;
+        c.style.visibility = 'visible';
+      }
+    }
+    setBehind(false);
+    setUsing({ of: video.url, url: best });
+  }, [video.url, best, isPlaying, behind]);
+  /** The picture's size as the file has it: its copy is smaller, to the nearest even line. */
+  const sizeOf = (v: HTMLVideoElement) => (url !== video.url && light.width ? { width: light.width, height: light.height } : { width: v.videoWidth, height: v.videoHeight });
+
+  const watch = useVideoWatch('the project\'s video', url, () => ref.current);
+  const opening = useOpenAgain(url, {
     load: () => {
       followState.current = createFollowState();
       ready.current = null;
       els.current.forEach((v) => v?.error && v.load());
     },
-    reopen: video.reopen,
+    reopen:
+      url === video.url
+        ? video.reopen
+        : async () => {
+            // The copy itself cannot be read: the file plays again.
+            if (video.file) await lightCopies.remove(video.file);
+            return true;
+          },
     gaveUp: (readable) => {
       const why = ref.current?.error;
       // Only the one waiting for the next piece failed: the picture is there.
@@ -295,11 +342,17 @@ export const ReviewPicture: React.FC<
     setError(null);
     // A file read already (from the cache) said its size before this ran: it does not say it again.
     const v = ref.current;
-    const known = v && v.readyState >= 1 && v.videoWidth ? { width: v.videoWidth, height: v.videoHeight } : null;
+    const known = v && v.readyState >= 1 && v.videoWidth ? sizeOf(v) : null;
     setSize(known);
     if (known) onAspect?.(known.width / known.height);
-    followState.current = createFollowState();
+    hideStill();
   }, [video.url]);
+  useEffect(() => {
+    setError(null);
+    followState.current = createFollowState();
+    ready.current = null;
+    late.current = null;
+  }, [url]);
 
   /** Moves the picture toward `t`: a touch faster or slower for small drift, one seek for a jump. */
   const follow = (t: number) => {
@@ -312,14 +365,26 @@ export const ReviewPicture: React.FC<
     if (runs) {
       const next = nextRun(runs, t);
       const other = spare.current;
+      if (late.current && (late.current !== run || ready.current !== run || !isPlaying)) late.current = null;
       // The cut: the one waiting there is shown, the other waits for the piece after.
-      if (isPlaying && run && run !== shown.current && ready.current === run && other && other.readyState >= 2 && !other.seeking && ref.current) {
+      const atCut = isPlaying && run && (run !== shown.current || late.current) && ready.current === run && other && !other.error && ref.current;
+      const landed = atCut && other.readyState >= 2 && !other.seeking;
+      if (atCut && !landed && (late.current || source.t - run.at < 1)) {
+        // Sought for by both, the two would only hold each other up.
+        late.current = run;
+        shown.current = run;
+        ref.current!.pause();
+        watch.expected.current = { playing: true, clock: t };
+        return;
+      }
+      if (landed && ref.current) {
         ref.current.pause();
         ref.current.dataset.standby = '';
         delete other.dataset.standby;
         front.current = front.current === 0 ? 1 : 0;
         ready.current = null;
-        followState.current = createFollowState();
+        followState.current = { ...createFollowState(), landed: true };
+        late.current = null;
       }
       shown.current = run;
       const waiting = spare.current;
@@ -354,7 +419,8 @@ export const ReviewPicture: React.FC<
     const playing = isPlaying && !past;
     if (playing && v.paused) v.play().catch(() => {});
     if (!playing && !v.paused) v.pause();
-    const did = followClock(v, target, playing, Math.min(16, Math.max(0.0625, playbackRate * source.rate)), followState.current, performance.now(), v.duration || Number.POSITIVE_INFINITY);
+    const did = followClock(v, target, playing, Math.min(16, Math.max(0.0625, playbackRate * source.rate)), followState.current, performance.now(), run ? Math.min(run.to - 0.02, v.duration || run.to) : v.duration || Number.POSITIVE_INFINITY);
+    if (playing && (did === 'seek' || did === 'chase') && best !== url) setBehind(true);
     // A jump while the clock ran on evenly: the picture had fallen behind, nobody moved the playhead.
     if (did === 'seek' && playing && !runs && !fx?.length && Math.abs(t - before) < 0.25) watch.jumped();
   };
@@ -373,7 +439,7 @@ export const ReviewPicture: React.FC<
     // Pausing is immediate; playing starts from the frame loop, which knows the clock.
     if (ref.current && (!isPlaying || error)) ref.current.pause();
     if (!isPlaying) spare.current?.pause();
-  }, [isPlaying, error, video.url]);
+  }, [isPlaying, error, url]);
 
   // Play on a file that could not be read asks for it again.
   useEffect(() => {
@@ -384,7 +450,7 @@ export const ReviewPicture: React.FC<
     // The frame loop nudges the rate around this while playing.
     if (ref.current) ref.current.playbackRate = playbackRate;
     if (spare.current) spare.current.playbackRate = playbackRate;
-  }, [playbackRate, video.url]);
+  }, [playbackRate, url]);
 
   // Until the file says its shape (or when it has none), the box fills the room.
   const fitted = size && !error;
@@ -403,7 +469,7 @@ export const ReviewPicture: React.FC<
           els.current[n] = el;
           if (el && n !== front.current) el.dataset.standby = '';
         }}
-        src={video.url}
+        src={url}
         muted
         playsInline
         preload="auto"
@@ -414,27 +480,30 @@ export const ReviewPicture: React.FC<
           v.muted = true;
           v.playbackRate = playbackRate;
           if (v !== ref.current) return;
-          if (opening.opened()) noteVideo("the project's video", video.url, 'it was opened again and plays', v);
+          if (opening.opened()) noteVideo("the project's video", url, 'it was opened again and plays', v);
           setError(null);
           const start = runs ? runAt(runs, currentTime) : null;
           const at = start ? start.from + currentTime - start.at : currentTime;
           v.currentTime = Math.min(at, v.duration || at);
           if (!v.videoWidth) setError(NO_PICTURE);
           else {
-            setSize({ width: v.videoWidth, height: v.videoHeight });
-            onAspect?.(v.videoWidth / v.videoHeight);
+            const own = sizeOf(v);
+            setSize(own);
+            onAspect?.(own.width / own.height);
           }
         }}
         onSeeked={(e) => {
           if (e.currentTarget !== ref.current) return;
           seekLanded(followState.current);
+          hideStill();
           // Scrubbed on while that seek was landing: go to where the playhead is now.
           if (!isPlaying) follow(lastTime.current);
         }}
         onEnded={(e) => e.currentTarget.pause()}
         onError={(e) => {
           const v = e.currentTarget;
-          noteVideo("the project's video", video.url, videoErrorText(v.error), v);
+          hideStill();
+          noteVideo(url === video.url ? "the project's video" : "the light copy of the project's video", url, videoErrorText(v.error), v);
           // It had opened, and a jump in it failed: opened again, it comes back to the clock by itself.
           if (revive(v)) {
             followState.current = createFollowState();
@@ -446,6 +515,7 @@ export const ReviewPicture: React.FC<
         }}
       />
       ))}
+      <canvas ref={still} aria-hidden="true" className="absolute inset-0 w-full h-full object-contain pointer-events-none" style={{ visibility: 'hidden' }} />
       {error && (
         <div role="alert" className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-6 text-center bg-slate-950">
           <AlertTriangle className="w-6 h-6 text-amber-400" aria-hidden="true" />

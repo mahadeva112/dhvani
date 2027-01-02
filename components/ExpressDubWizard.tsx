@@ -166,6 +166,7 @@ import type { ClickupTask } from '../services/clickup';
 import { MediaStrip } from './MediaStrip';
 import { FloatingWindow } from './FloatingWindow';
 import { useProjectReviewVideo } from './ReviewVideoPanel';
+import { useLightCopiesOf } from './useLightCopy';
 import { Select, languageOptions } from './Select';
 import { getReviewVideo } from '../services/storageService';
 import { isVideoFile } from '../services/smallerVideo';
@@ -1271,6 +1272,12 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   /** A local video to watch the dub against; it is only looked at, never part of the project. */
   const reviewVideo = useProjectReviewVideo(activeJob?.id, activeJob?.file, onVideoFileBack);
   useVideoTimecodeFps(reviewVideo.video?.url);
+  // Big videos get a light copy by themselves, for every viewer: V1's first, then what is on the tracks and in the Media bin.
+  const clipFiles = useMemo(
+    () => [...new Set([...(activeJob?.videoInserts ?? []).filter((c) => !c.still), ...(activeJob?.videoMedia ?? []).filter((m) => m.kind === 'video')].map((x) => x.file).filter((f): f is File => f instanceof File))],
+    [activeJob?.videoInserts, activeJob?.videoMedia]
+  );
+  useLightCopiesOf(activeJob?.id, reviewVideo.video?.file, clipFiles);
   /** An MP4 an AI app asked for (dhvani_app_export_video): Video edit opens and its Export window runs by itself. */
   // An export asked for from outside the window: an AI app's, or the render queue's (with its settings and item).
   const [aiExport, setAiExport] = useState<{ requestId: string; jobId: string; name: string; folder: string; quality: 'high' | 'standard' | 'small'; settings?: ExportSettings; autoDialogue?: boolean; queueItemId?: string } | null>(null);

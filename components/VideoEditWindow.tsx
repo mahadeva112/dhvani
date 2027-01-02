@@ -135,8 +135,10 @@ import { scrub as heardSeek, scrubSoundOn, setScrubSound } from '../services/scr
 import { DubLineHeadActions, DubLineInspector } from './DubLineInspector';
 import { easeAt, keyTimes, moveKeyTime, withEase, visibleInserts, clipTransform, DEFAULT_TRANSFORM, keyBase } from '../services/videoEdit';
 import { joinV1, keptLength as keptSeconds, skipRemoved, splitV1, splitV1AtShots, toggleV1Piece, v1Pieces, compoundMembers, makeCompound, breakCompound, tidyCompounds, type VideoSpan } from '../services/videoEdit';
-import { useDetachedPanel,useOptimizedMedia } from './EditTools'
-import { ProxyChip, ShotsCard, useReframer, useShotFinder, useTextTracker, useVideoProxy } from './AutoTools';
+import { useDetachedPanel } from './EditTools'
+import { useLightAuto, useLightClips, useLightCopy, useLightPlay, useLightPool } from './useLightCopy';
+import { setLightAuto, setLightPlay } from '../services/lightCopiesApp';
+import { ShotsCard, useReframer, useShotFinder, useTextTracker } from './AutoTools';
 import { openHiddenVideo, seekVideo } from '../services/personCutout';
 import { DEFAULT_VIDEO_MIX, insertFileTime, insertFrom, insertLength, shiftKeys, insertSpeed, mediaName, type TransitionKind, mediaKey, captionIndexAt, captionWordTimes, holdCaptionGaps, DEFAULT_BRIDGE_SECONDS, type CaptionHold, fitCaptionsToVoice, captionsOutsideTrim, captionZoneAt, clampTrim, dragCaption, isTrimmed, isMoved, hasKeys, transformAt, MIN_TRIM_SECONDS, thumbTimes, insertTrack, videoInsertEnd, type ClipTransform, type ClipKeys, type CaptionZone, type MediaItem, type VideoInsert, type VideoMix, type VideoTracks, type VideoTrim } from '../services/videoEdit';
 import { PopupMenu, useVideoInsertLanes, VideoInsertPicture, type MenuItem } from './VideoInsertLane';
@@ -869,11 +871,11 @@ export const VideoEditWindow: React.FC<{
   };
   /** The project as it is now, for an AI app's work on it (also inside a nested timeline). */
   aiProject?: BatchJob;
-  /** The project, for its proxy (pack 8). */
+  /** The project, for what is kept with it. */
   projectId?: string;
   /** What a copy keeps of this project, and how one from another project is pasted. */
   copyDesk?: CopyDesk;
-  /** The project's video file itself (the review video or the upload), for the proxy and Scene detect. */
+  /** The project's video file itself (the review video or the upload), for Scene detect and what reads the picture. */
   videoFile?: () => Promise<Blob | null>;
   /** The project for Story (AI tools): its footage, and the timelines it makes. */
   storyDesk?: StoryDesk;
@@ -1354,12 +1356,15 @@ export const VideoEditWindow: React.FC<{
   const aiFollow = useAiFollow(aiProject?.id, onSeek, clock.isPlaying);
   const aiLane = useAiLane(aiProject, aiFollow.hand, onSeek);
   const { thumbs, duration, size: videoSize } = useVideoThumbs(video.url);
-  /** Pack 8: the proxy the Program plays in place of a big video (exports read the original). */
-  const poolTools=useOptimizedMedia(media)
   const detachedInspector=useDetachedPanel('Inspector')
   const detachedLibrary=useDetachedPanel('Library')
-  const proxy = useVideoProxy(projectId, videoFile, videoSize?.height ?? null);
-  const programVideo = useMemo(() => (proxy.url ? { url: proxy.url, name: video.name } : video), [proxy.url, video]);
+  /** The light copies the viewer plays in place of big videos (services/lightCopies.ts); exports read the originals. */
+  const lightV1 = useLightCopy(video.file);
+  const lightAuto = useLightAuto();
+  const lightPlay = useLightPlay();
+  const lightUrl = lightPlay ? lightV1.url : null;
+  const lightClips = useLightClips();
+  const pool = useLightPool(video.file, media);
   // The Program's zoom, like a grading viewer's: z times the fitted picture, moved x/y (shares of the stage) from the middle.
   const [view, setView] = useState<ProgramView>(FIT);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -2613,9 +2618,9 @@ export const VideoEditWindow: React.FC<{
   const gapPickNow = focus === 'main' && v1Pick && !v1PickNow ? gaps.find((g) => Math.abs(g.start - v1Pick.start) < 1e-3 && Math.abs(g.end - v1Pick.end) < 1e-3) ?? null : null;
   const v1CutKey = JSON.stringify([trimNow.splits ?? [], trimNow.removed ?? []]);
   const saveTrim = (next: VideoTrim) => onTrimChange(isTrimmed(next, length) ? next : null);
-  /** Pack 8: Scene detect cuts V1 at every shot change (read from the proxy when there is one). */
+  /** Pack 8: Scene detect cuts V1 at every shot change (read from the light copy when there is one). */
   const shotFinder = useShotFinder(
-    async () => proxy.file ?? (await videoFile?.()) ?? null,
+    async () => lightV1.copy ?? (await videoFile?.()) ?? null,
     (found) => {
       // Found in the video's own file: each where it plays on V1.
       const cuts = found.flatMap((t) => timelineAt(runs, t) ?? []);
@@ -2638,7 +2643,7 @@ export const VideoEditWindow: React.FC<{
       if (!videoSize || frame.ratio === 'source') return null;
       const win = cropSize(videoSize, frame.ratio);
       return {
-        url: proxy.url ?? video.url,
+        url: lightUrl ?? video.url,
         span: { start: trimNow.start, end: trimNow.end },
         removed: trimNow.removed ?? [],
         shots: v1CutTimes,
@@ -2791,7 +2796,7 @@ export const VideoEditWindow: React.FC<{
     if (trimCut.track === 1) {
       const cut = v1Cuts(pieces).find(near);
       if (!cut) return null;
-      const url = proxy.url ?? video.url;
+      const url = lightUrl ?? video.url;
       return {
         id: `v1:${cut.at.toFixed(3)}:${trimCut.side}`,
         name: 'V1 cut',
@@ -4366,8 +4371,8 @@ export const VideoEditWindow: React.FC<{
   /** Snapshot: the picture at the playhead through the Frame, with its look, saved as a PNG. */
   const takeSnapshot = async () => {
     const t = clock.getLiveTime?.() ?? clock.currentTime;
-    // With the proxy playing, the still comes from the original, at its full size.
-    const el = proxy.url ? await openHiddenVideo(video.url).then(async (v) => (await seekVideo(v, v1SourceAt(runs, t) ?? t), v)).catch(() => null) : stageRef.current?.querySelector<HTMLVideoElement>('video:not([data-standby])');
+    // With the light copy playing, the still comes from the original, at its full size.
+    const el = lightUrl ? await openHiddenVideo(video.url).then(async (v) => (await seekVideo(v, v1SourceAt(runs, t) ?? t), v)).catch(() => null) : stageRef.current?.querySelector<HTMLVideoElement>('video:not([data-standby])');
     setSnapNote(null);
     try {
       if (!el) throw new Error('The video is not showing yet.');
@@ -5437,7 +5442,7 @@ export const VideoEditWindow: React.FC<{
     clips: inserts,
     limit: insertLimit,
     tracks: videoTracks,
-    v1: { source: { url: proxy.url ?? video.url }, size: videoSize, moment: (t) => v1SourceAt(runs, v1SourceTime(v1.fx, t).t), frame, move: v1, keys: v1Keys, off: v1Off },
+    v1: { source: { url: lightUrl ?? video.url }, size: videoSize, moment: (t) => v1SourceAt(runs, v1SourceTime(v1.fx, t).t), frame, move: v1, keys: v1Keys, off: v1Off },
     aspect: pictureShape(),
   });
   /** The playhead, held inside a text's time. */
@@ -6024,7 +6029,7 @@ export const VideoEditWindow: React.FC<{
       case 'audio':
         return (
           <MediaBin
-            optimize={poolTools.optimize}
+            optimize={pool}
             items={media}
             onChange={(items) => onMediaChange?.(items)}
             onOriginal={()=>{setSource(null);setAngles(false);useDual(true)}}
@@ -6626,7 +6631,7 @@ export const VideoEditWindow: React.FC<{
     const h = item.comp.h * fit;
     const corner = framed ? cropOrigin(videoSize, framed, centreAt(frame, item.start)) : null;
     return {
-      url: programVideo.url,
+      url: video.url,
       at: v1SourceAt(runs, item.start) ?? item.start,
       box: { left: -(item.x * pic.width - w / 2) / w, top: -(item.y * pic.height - h / 2) / h, width: pic.width / w, height: pic.height / h },
       ...(framed && corner ? { crop: { left: corner.left / videoSize.width, top: corner.top / videoSize.height, width: framed.width / videoSize.width, height: framed.height / videoSize.height } } : {}),
@@ -7165,7 +7170,7 @@ export const VideoEditWindow: React.FC<{
   /** V1's frame at `t`, small. */
   const v1Frame = (t: number) => {
     const at = v1SourceTime(v1.fx, Math.max(0, t)).t;
-    return readFramePixels(proxy.url ?? video.url, v1SourceAt(runs, at) ?? at);
+    return readFramePixels(lightUrl ?? video.url, v1SourceAt(runs, at) ?? at);
   };
   /** Auto balance or Match a shot: reads the frames, then sets the grade it was asked for (as it is by then). */
   const readColours = async (work: () => Promise<Partial<LookGrade> | null>, apply: (patch: Partial<LookGrade>) => void) => {
@@ -7211,7 +7216,7 @@ export const VideoEditWindow: React.FC<{
       const t = clock.currentTime >= pickedLook.start && clock.currentTime < pickedLook.end ? clock.currentTime : (pickedLook.start + pickedLook.end) / 2;
       const at = v1SourceTime(v1.fx, t).t;
       setColourNote('Reading the picture…');
-      void framePixels(proxy.url ?? video.url, v1SourceAt(runs, at) ?? at)
+      void framePixels(lightUrl ?? video.url, v1SourceAt(runs, at) ?? at)
         .then(({ px, w, h }) => {
           const noise = noiseSetFor(noiseLevel(px, w, h));
           setColourNote(noise ? null : 'This frame has next to no noise.');
@@ -7609,7 +7614,7 @@ export const VideoEditWindow: React.FC<{
                   <TextPanel
                     part="editor"
                     tracker={textTracker}
-                    videoUrl={proxy.url ?? video.url}
+                    videoUrl={lightUrl ?? video.url}
                     stick={{
                       follower,
                       picking: pickThing?.id === selectedTextId,
@@ -8231,7 +8236,7 @@ export const VideoEditWindow: React.FC<{
             {dual&&!angles&&!soundPage&&<section aria-label="Source monitor"  className="vs-source" data-active={sourceShown} onPointerDownCapture={focusSource}>
               <div className="vs-source-title"><b>Source</b><span>{source?.file.name??video.name}</span>
               {source&&<button type="button" title="Return to original" onClick={()=>setSource(null)}><X/></button>}</div>
-              <div className="relative flex-1 min-h-0"><SourceViewer key={sourceId} active={sourceShown&&!motionItem} named file={source?.file} sourceUrl={programVideo.url}
+              <div className="relative flex-1 min-h-0"><SourceViewer key={sourceId} active={sourceShown&&!motionItem} named file={source?.file} sourceUrl={video.url}
                 marks={sourceMarks[sourceId]??{in:0,out:null}} onMarks={value=>setSourceMarks(m=>({...m,[sourceId]:value}))}
                 track={insertLane.dest??(insertLane.picked?insertTrack(insertLane.picked):2)} busy={insertLane.status==='Reading video and audio…'}
                 onPlace={placeSource} onPreview={insertLane.previewFill} at={sourceAt} onSubclip={(from,to)=>void makeSubclip(from,to)}/></div>
@@ -8272,7 +8277,7 @@ export const VideoEditWindow: React.FC<{
               >
                 <div className="absolute inset-0" style={{ transform: `translate(${view.x * 100}%, ${view.y * 100}%) scale(${view.z})` }}>
                 <FramedPicture
-                  video={programVideo}
+                  video={video}
                   clock={clock}
                   frame={frame}
                   videoSize={videoSize}
@@ -8281,7 +8286,7 @@ export const VideoEditWindow: React.FC<{
                     inserts.length > 0 || chatShown.length > 0 ? (
                       <>
                       <VideoInsertPicture
-                        clips={poolTools.playback((preview?.inserts ?? clipsWithDrafts(chatShown, inserts, insertLimit)).map(played))}
+                        clips={lightClips((preview?.inserts ?? clipsWithDrafts(chatShown, inserts, insertLimit)).map(played))}
                         own={ownColored ? false : undefined}
                         limit={insertLimit}
                         clock={clock}
@@ -8294,7 +8299,7 @@ export const VideoEditWindow: React.FC<{
                       </>
                     ) : undefined
                   }
-                  insertOver={ownColored ? <VideoInsertPicture own clips={poolTools.playback((preview?.inserts ?? inserts).map(played))} limit={insertLimit} clock={clock} tracks={videoTracks} /> : undefined}
+                  insertOver={ownColored ? <VideoInsertPicture own clips={lightClips((preview?.inserts ?? inserts).map(played))} limit={insertLimit} clock={clock} tracks={videoTracks} /> : undefined}
                   looks={preview?.look ? [...looks, preview.look] : looks}
                   cutFx={preview?.cutFx ?? cutFx}
                   removed={trimNow.removed ?? NO_SPANS}
@@ -8466,7 +8471,7 @@ export const VideoEditWindow: React.FC<{
                     />
                   </div>
                 )}
-                <V1TrimView store={trimView} url={proxy.url ?? video.url} />
+                <V1TrimView store={trimView} url={lightUrl ?? video.url} />
                 {trimTarget && trimCut && (
                   <TrimMode target={trimTarget} side={trimCut.side} onSide={(side) => setTrimCut((c) => c && { ...c, side })} line={trimLine} keys={trimKeys} playing={roundPlay !== null} onPlayRound={playRound} onClose={closeTrim} />
                 )}
@@ -8557,7 +8562,6 @@ export const VideoEditWindow: React.FC<{
                     <span>{SAFE_PLATFORMS.find((p) => p.id === platform)?.label}</span>
                   </button>
                 )}
-                {proxy.state !== 'none' && <ProxyChip proxy={proxy} className={chip} />}
                 {compare && (
                   <button type="button" aria-pressed onClick={() => setCompare(false)} title="A|B on: the left half as it was, the right half with its look. Click to turn off" className={`${chip} px-1.5 text-[11px] font-bold`}>
                     A|B
@@ -8701,28 +8705,8 @@ export const VideoEditWindow: React.FC<{
                         <span className={`w-4 h-4 rounded grid place-items-center border ${scopesOpen ? 'bg-violet-500 border-violet-500 text-white' : 'border-slate-600'}`}>{scopesOpen && <Check className="w-3 h-3" />}</span>
                       </button>
                       {viewerCheck(cacheOn, Zap, 'Heavy parts ready by themselves', 'What is heavy to play (a person cut out, a steadied or smoothed clip) is made into a file while you do nothing here, and plays from it. Red on the ruler: still to be made; blue: ready. The MP4 is always made from the originals.', () => setCacheOn((v) => !v))}
-                      {proxy.state === 'none' && (
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={() => {
-                            setMoreOpen(false);
-                            proxy.make();
-                          }}
-                          disabled={proxy.smallAlready !== null}
-                          title={
-                            proxy.error
-                              ? `The proxy could not be made: ${proxy.error} · click to try again`
-                              : proxy.smallAlready !== null
-                                ? `This video is ${proxy.smallAlready}p: light enough to edit as it is`
-                                : 'A light copy to edit with, so a big video plays and scrubs smoothly. Exports still use the original.'
-                          }
-                          className={`w-full h-8 px-2 rounded-md flex items-center gap-2 text-left hover:bg-white/5 disabled:opacity-40 disabled:hover:bg-transparent cursor-default ${proxy.error ? 'text-rose-200' : 'text-slate-200'}`}
-                        >
-                          <Film className="w-3.5 h-3.5 text-slate-400" />
-                          <span className="flex-1">Make a proxy</span>
-                        </button>
-                      )}
+                      {viewerCheck(lightAuto, Film, `Light copies by themselves${lightV1.state === 'making' ? ` · ${Math.round(lightV1.share * 100)}%` : ''}`, 'A big video, or one that is slow to jump in, gets a light copy while you work, and the viewer plays from it: the picture is there at once wherever the playhead goes. The MP4 is always made from the originals.', () => setLightAuto(!lightAuto))}
+                      {(lightV1.url || pool.ready > 0) && viewerCheck(lightPlay, Film, 'Play the light copies', 'Off: the viewer plays the videos themselves, at their full size', () => setLightPlay(!lightPlay))}
                     </div>
                   )}
                 </div>
@@ -8746,8 +8730,8 @@ export const VideoEditWindow: React.FC<{
                 <div className="absolute inset-0 z-[24]">
                   <CopyCompareViewer
                     copy={copyG}
-                    url={refItem ? refUrl : programVideo.url}
-                    ownUrl={programVideo.url}
+                    url={refItem ? refUrl : video.url}
+                    ownUrl={video.url}
                     ownAt={copyG.placed[0]?.start ?? Math.max(0, Math.min(clock.currentTime, length - 1))}
                     ownAspect={videoSize ? videoSize.width / videoSize.height : aspect || 16 / 9}
                   />

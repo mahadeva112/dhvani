@@ -12,7 +12,8 @@ import { storeSmallerCopy } from '../lib/smallerVideo.js';
 import { smoothFrames } from '../lib/smoothCut.js';
 import { ffmpegBinary } from '../lib/media.js';
 import { runWithProgress } from '../lib/smallerVideo.js';
-import { findScenes, makeProxyVideo, PROXY_HEIGHTS, SCENE_THRESHOLDS } from '../lib/videoAnalyse.js';
+import { findScenes, LIGHT_SIDES, makeProxyVideo, SCENE_THRESHOLDS } from '../lib/videoAnalyse.js';
+import { diskSpace } from '../lib/diskSpace.js';
 
 export const videoAnalyseRouter = Router();
 
@@ -159,21 +160,27 @@ videoAnalyseRouter.put(
 );
 
 /**
- * PUT /api/media/proxy?height=540 — a video as the body. Replies with JSON
+ * PUT /api/media/proxy?side=720&quiet=1 — a video as the body: a light copy
+ * of it with that many lines on its shorter side. `quiet`: made by itself, so
+ * only where there is plenty of room, and after other work. Replies with JSON
  * lines, last `{ done: true, id, bytes, … }`; the proxy is then fetched
  * from GET /api/media/smaller/:id like a smaller copy.
  */
 videoAnalyseRouter.put(
   '/media/proxy',
   asyncHandler(async (req, res) => {
-    const height = Number(req.query.height);
-    if (!PROXY_HEIGHTS.includes(height)) throw new ApiError('Pick 720p, 540p or 360p.', { status: 400, code: 'bad_height' });
+    const side = Number(req.query.side);
+    if (!(side >= LIGHT_SIDES.least && side <= LIGHT_SIDES.most)) throw new ApiError(`Pick ${LIGHT_SIDES.least} to ${LIGHT_SIDES.most} lines.`, { status: 400, code: 'bad_side' });
+    const quiet = req.query.quiet === '1';
+    // The video is written once more while its copy is made, and the copy is kept by the page.
+    const disk = await diskSpace(os.tmpdir());
+    const needs = Number(req.headers['content-length'] || 0) + (quiet ? 8 : 1) * 1024 ** 3;
+    if (disk && disk.freeBytes < needs) throw new ApiError(`There is not enough room on ${disk.drive} to make a light copy.`, { status: 507, code: 'no_room' });
     const reply = lineReply(req, res);
     try {
       const made = await storeSmallerCopy(req, {
-        height,
         signal: reply.signal,
-        make: makeProxyVideo,
+        make: (input, output, how) => makeProxyVideo(input, output, { ...how, side, quiet }),
         onUploaded: () => reply.send({ uploaded: true }),
         onEncoder: (encoder) => reply.send({ encoder }),
         onProgress: reply.progress,

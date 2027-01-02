@@ -5,7 +5,7 @@ import { StableLabel } from './StableLabel';
 import { ArrowDownUp, AudioLines, Check, Film, FolderInput, FolderPlus, Gauge, Image as ImageIcon, LayoutGrid, List, ListEnd, Loader2, MoreHorizontal, Plus, RefreshCw, Square, SquarePlay, Tag, Trash2, Upload, X } from 'lucide-react';
 import { Select } from './Select';
 import { PopupMenu, type MenuItem } from './VideoInsertLane';
-import type { PoolOptimize } from './EditTools';
+import type { PoolOptimize } from './useLightCopy';
 import { SmartBinWindow } from './SmartBinWindow';
 import { inSmartBin, isUsed, newRule, readSmartBins, saveSmartBins, sayRules, type SmartBin } from '../services/smartBins';
 import { STILL_SECONDS, mediaKey, mediaLength, mediaName, type MediaItem, type VideoInsert } from '../services/videoEdit';

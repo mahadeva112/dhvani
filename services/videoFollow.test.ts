@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { catchUpRate, clockStalled, createFollowState, followClock, seekLanded, JUMP, ON_CLOCK, STALL, START } from './videoFollow.ts';
+import { catchUpRate, CHASE_LOOK, clockStalled, createFollowState, followClock, seekLanded, JUMP, ON_CLOCK, STALL, START } from './videoFollow.ts';
 
 const fakeVideo = (currentTime: number, playbackRate = 1) => ({ currentTime, playbackRate, seeking: false, readyState: 4 });
 
@@ -123,4 +123,88 @@ test('a clock that stops while playing holds the picture instead of replaying it
   // Paused is never a stall.
   assert.equal(clockStalled(state, 3.01, false, stopAt + 5000), false);
   assert.equal(clockStalled(state, 3.01, true, stopAt + 5000), false);
+});
+
+/**
+ * A file with a key frame each `gap` seconds, decoded `speed` times as fast as
+ * it plays: a seek takes as long as the way from the key frame before it.
+ * Plays from 0; at 1 s the playhead jumps to `to`. Returns how long the
+ * picture stood on one frame, how many seeks it took, and how far off it was
+ * at the end.
+ */
+const playOn = (gap: number, speed: number, to: number, seconds = 20, base = 1) => {
+  const state = createFollowState();
+  const v = { currentTime: 0, playbackRate: base, seeking: false, readyState: 4 };
+  let lands = Infinity;
+  let stood = 0;
+  let seeks = 0;
+  const dt = 1 / 60;
+  let t = 0;
+  for (let i = 0; i < seconds * 60; i++) {
+    const now = i * dt * 1000;
+    t += dt * base;
+    if (i === 60) t = to;
+    if (v.seeking && now >= lands) {
+      v.seeking = false;
+      seekLanded(state, now);
+    }
+    if (!v.seeking) v.currentTime += dt * Math.min(v.playbackRate, speed);
+    if (v.seeking || v.playbackRate < 0.5) stood += dt;
+    if (followClock(v, t, true, base, state, now) === 'seek') {
+      seeks += 1;
+      v.seeking = true;
+      lands = now + Math.max(5, ((v.currentTime % gap) / speed) * 1000);
+    }
+  }
+  return { stood, seeks, off: Math.abs(v.currentTime - t) };
+};
+
+test('few key frames: the picture stands for one seek at most, then catches up, and is on the clock again', () => {
+  // A jump to 19 s behind its key frame: 2.4 s to decode. It used to be asked for again and again.
+  const slow = playOn(20, 8, 59);
+  assert.ok(slow.stood < 2.7, `stood ${slow.stood.toFixed(1)} s`);
+  assert.equal(slow.seeks, 1);
+  assert.ok(slow.off < 0.05, `${slow.off} off`);
+  for (const to of [3, 11, 24, 39.5, 47, 75]) {
+    const out = playOn(20, 8, to);
+    assert.ok(out.stood < 2.8 && out.seeks <= 2 && out.off < 0.05, `to ${to}: ${JSON.stringify(out)}`);
+  }
+  // Many key frames: nothing to notice.
+  const light = playOn(0.5, 30, 59);
+  assert.ok(light.stood < 0.2 && light.seeks === 1 && light.off < 0.05, JSON.stringify(light));
+});
+
+test('a computer that decodes hardly faster than it plays seeks again, further ahead, and waits there', () => {
+  const out = playOn(4, 1.3, 62, 30);
+  assert.ok(out.off < 0.05, JSON.stringify(out));
+  assert.ok(out.seeks <= 4, JSON.stringify(out));
+  assert.ok(out.stood < 12, JSON.stringify(out));
+});
+
+test('landed ahead it waits for the clock; a clock moved back by hand is followed at once', () => {
+  const state = createFollowState();
+  const v = fakeVideo(12);
+  seekLanded({ ...state, seekAskedAt: 0 } as never, 0);
+  state.landed = true;
+  assert.equal(followClock(v, 10, true, 1, state, 0), 'hold');
+  assert.ok(v.playbackRate < 0.1);
+  assert.equal(followClock(v, 11, true, 1, state, 1000), 'hold');
+  assert.equal(followClock(v, 5, true, 1, state, 1100), 'seek');
+  assert.equal(v.playbackRate, 1);
+  const on = createFollowState();
+  on.landed = true;
+  const w = fakeVideo(12);
+  followClock(w, 11, true, 1, on, 0);
+  assert.equal(followClock(w, 12, true, 1, on, 1000), 'rate');
+  assert.equal(w.playbackRate, 1);
+});
+
+test('catching up that gains nothing gives way to a seek', () => {
+  const state = createFollowState();
+  state.landed = true;
+  const v = fakeVideo(10);
+  assert.equal(followClock(v, 12, true, 1, state, 0), 'chase');
+  assert.ok(v.playbackRate > 2);
+  assert.equal(followClock(v, 12 + 0.01, true, 1, state, CHASE_LOOK - 10), 'chase');
+  assert.equal(followClock(v, 12 + CHASE_LOOK / 1000, true, 1, state, CHASE_LOOK + 1), 'seek');
 });
