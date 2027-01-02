@@ -2801,6 +2801,7 @@ const ClipLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer
     const raw = layer.freeze ? layer.from : steps ? layer.from + rampSource(steps, Math.max(0, t - layer.start)) : layer.from + Math.max(0, t - layer.start) * layer.speed;
     // For the watch: a speed ramp may hold a frame on purpose, so one is not expected to move.
     watch.expected.current = { playing: clock.isPlaying && inside && !layer.freeze && !steps && layer.speed > 0.1 && !(duration && raw >= duration - 0.05), clock: t };
+    opening.moved(t);
     if (v.readyState < 1 || v.seeking) return;
     // Past its file's end (a dissolve's tail) it holds the last frame.
     const target = Math.max(0, Math.min(raw, duration > 0 ? duration - 0.04 : raw));
@@ -2861,7 +2862,7 @@ const ClipLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer
           noteVideo('a clip on a track', url, videoErrorText(e.currentTarget.error), e.currentTarget);
           // It had opened, and a jump in it failed: opened again, it comes back to the clock by itself.
           if (revive(e.currentTarget)) followState.current = createFollowState();
-          else opening.failed(e.currentTarget.readyState >= 1);
+          else opening.failed(e.currentTarget.readyState >= 1 ? clock.getLiveTime?.() ?? clock.currentTime : null);
         }}
         className="clip-video invisible block max-w-none"
         style={place}

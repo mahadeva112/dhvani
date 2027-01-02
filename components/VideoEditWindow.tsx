@@ -8750,6 +8750,7 @@ export const VideoEditWindow: React.FC<{
               {!dual && sourceShown && source && (
                 <div className="absolute inset-0 z-[25]">
                   <SourceViewer
+                    key={source.id}
                     file={source.file}
                     light={lightSource}
                     marks={sourceMarks[source.id] ?? { in: 0, out: null }}

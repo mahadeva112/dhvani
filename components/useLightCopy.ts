@@ -27,7 +27,7 @@ export const useLightCopiesOf = (projectId: string | undefined, v1: File | null 
       if (v1) {
         // A proxy an older Dhvani made on its button, of this very video, is used as it is.
         const old = await getProxyVideo(projectId).catch(() => null);
-        if (old && old.of === lightKey(v1)) lightCopies.give(v1, old.file);
+        if (old && old.of === lightKey(v1)) lightCopies.give(v1, old.file, () => void deleteProxyVideo(projectId).catch(() => undefined));
         else if (old) void deleteProxyVideo(projectId).catch(() => undefined);
         void lightCopies.want(v1, { first: true });
       }

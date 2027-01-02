@@ -133,6 +133,25 @@ test('off and on again tries the ones that failed once more; what the user asks 
   assert.deepEqual(asked, [false, false, true]);
 });
 
+test('an older proxy that does not play is let go for good, and a copy is made in its place', async () => {
+  const { lights, log, done } = store();
+  const a = video('a');
+  let dropped = 0;
+  const give = () => lights.give(a, video('old proxy'), () => (dropped += 1));
+  give();
+  assert.equal(lights.of(a).url, 'blob:old proxy');
+  await lights.refuse(a);
+  give();
+  assert.deepEqual([lights.of(a).url, lights.of(a).state, dropped], [null, 'failed', 1]);
+  lights.setAuto(false);
+  lights.setAuto(true);
+  await tick();
+  assert.deepEqual([log.at(-1), lights.of(a).state], ['a', 'making']);
+  done.a();
+  await tick();
+  assert.equal(lights.of(a).url, 'blob:a (light)');
+});
+
 test('a project closed takes its videos out of the queue, and they are asked for again when it opens', async () => {
   const { lights, log, done } = store();
   const [a, b] = [video('a'), video('b')];

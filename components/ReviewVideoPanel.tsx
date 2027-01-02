@@ -366,6 +366,7 @@ export const ReviewPicture: React.FC<
   /** Moves the picture toward `t`: a touch faster or slower for small drift, one seek for a jump. */
   const follow = (t: number) => {
     lastTime.current = t;
+    opening.moved(t);
     // A speed ramp shows another moment of the file, at another speed; elsewhere the file's time is the clock's.
     const source = v1SourceTime(fx, t);
     const last = runs?.[runs.length - 1];
@@ -494,7 +495,8 @@ export const ReviewPicture: React.FC<
           v.playbackRate = playbackRate;
           if (v !== ref.current) return;
           if (opening.opened()) noteVideo("the project's video", url, 'it was opened again and plays', v);
-          setError(null);
+          // In a damaged part it opens and fails again: what is said of it stays until a picture is there.
+          setError((was) => (was === DAMAGED ? was : null));
           const start = runs ? runAt(runs, currentTime) : null;
           const at = start ? start.from + currentTime - start.at : currentTime;
           v.currentTime = Math.min(at, v.duration || at);
@@ -509,6 +511,7 @@ export const ReviewPicture: React.FC<
           if (e.currentTarget !== ref.current) return;
           seekLanded(followState.current);
           hideStill();
+          if (error === DAMAGED) setError(null);
           // Scrubbed on while that seek was landing: go to where the playhead is now.
           if (!isPlaying) follow(lastTime.current);
         }}
@@ -524,7 +527,7 @@ export const ReviewPicture: React.FC<
             return;
           }
           // It never opened, or went on failing: tried again before anything is said of it.
-          opening.failed(v.readyState >= 1);
+          opening.failed(v.readyState >= 1 ? lastTime.current : null);
         }}
       />
       ))}
