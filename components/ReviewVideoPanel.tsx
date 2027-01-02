@@ -213,6 +213,7 @@ const READY_AHEAD = 4;
 type NotShown = { text: string; hint: string; again?: boolean };
 const OTHER_FORMAT = 'Export it as an H.264 .mp4 or a .webm and choose Replace.';
 const NO_PICTURE: NotShown = { text: 'This file has no picture to show.', hint: OTHER_FORMAT };
+const DAMAGED: NotShown = { text: "The video couldn't be decoded here.", hint: 'A part of the file is damaged. Move the playhead and try again, or choose Replace.', again: true };
 const NOT_READ: NotShown = { text: "The video file couldn't be read.", hint: 'It may have been moved, changed or deleted, or its drive is not connected. Your project is as it was.', again: true };
 const ERROR_TEXT: Record<number, string> = {
   3: "The video couldn't be decoded.",
@@ -300,24 +301,29 @@ export const ReviewPicture: React.FC<
   const [behind, setBehind] = useState(false);
   /** The frame that was there, over the picture while the other file opens: changing them shows nothing. */
   const still = useRef<HTMLCanvasElement>(null);
+  /** The other file is asked for, and not in the element yet. */
+  const changing = useRef(false);
   const hideStill = () => {
-    if (still.current) still.current.style.visibility = 'hidden';
+    if (still.current && still.current.style.visibility !== 'hidden') still.current.style.visibility = 'hidden';
+  };
+  const keepStill = () => {
+    const v = ref.current;
+    const c = still.current;
+    if (!v || !c || v.readyState < 2 || v.seeking || !v.videoWidth || v.style.visibility === 'hidden') return;
+    c.width = v.videoWidth;
+    c.height = v.videoHeight;
+    c.getContext('2d')?.drawImage(v, 0, 0);
+    c.style.filter = v.style.filter;
+    c.style.visibility = 'visible';
   };
   useEffect(() => {
     if (using.of === video.url && using.url === best) return;
     if (using.of === video.url) {
       // A picture that plays well is left alone until it stops.
       if (isPlaying && !behind && using.url === video.url) return;
-      const v = ref.current;
-      const c = still.current;
-      if (v && c && v.readyState >= 2 && v.videoWidth && v.style.visibility !== 'hidden') {
-        c.width = v.videoWidth;
-        c.height = v.videoHeight;
-        c.getContext('2d')?.drawImage(v, 0, 0);
-        c.style.filter = v.style.filter;
-        c.style.visibility = 'visible';
-      }
+      keepStill();
     }
+    changing.current = true;
     setBehind(false);
     setUsing({ of: video.url, url: best });
   }, [video.url, best, isPlaying, behind]);
@@ -340,14 +346,16 @@ export const ReviewPicture: React.FC<
         ? video.reopen
         : async () => {
             // The copy itself cannot be read: the file plays again.
-            if (video.file) await lightCopies.remove(video.file);
+            if (video.file) await lightCopies.refuse(video.file);
             return true;
           },
-    gaveUp: (readable) => {
+    gaveUp: (readable, opened) => {
+      // A copy that does not play is no reason not to play the video.
+      if ((url !== video.url || light.only) && light.url && video.file) return void lightCopies.refuse(video.file);
       const why = ref.current?.error;
       // Only the one waiting for the next piece failed: the picture is there.
-      if (why && readable) askForCopy();
-      if (why) setError(readable ? { text: ERROR_TEXT[why.code] || "This video can't be opened.", hint: OTHER_FORMAT } : NOT_READ);
+      if (why && readable && !opened) askForCopy();
+      if (why) setError(readable && opened ? DAMAGED : readable ? { text: ERROR_TEXT[why.code] || "This video can't be opened.", hint: OTHER_FORMAT } : NOT_READ);
     },
   });
 
@@ -362,6 +370,7 @@ export const ReviewPicture: React.FC<
   }, [video.url]);
   useEffect(() => {
     setError(null);
+    changing.current = false;
     followState.current = createFollowState();
     ready.current = null;
     late.current = null;
@@ -370,6 +379,7 @@ export const ReviewPicture: React.FC<
   /** Moves the picture toward `t`: a touch faster or slower for small drift, one seek for a jump. */
   const follow = (t: number) => {
     lastTime.current = t;
+    opening.moved(t);
     // A speed ramp shows another moment of the file, at another speed; elsewhere the file's time is the clock's.
     const source = v1SourceTime(fx, t);
     const last = runs?.[runs.length - 1];
@@ -412,6 +422,8 @@ export const ReviewPicture: React.FC<
     }
     const v = ref.current;
     if (v) effects.draw(v, box.current, t);
+    // Its own picture is there: nothing lies over it any more.
+    if (v && v.readyState >= 2 && !v.seeking && !changing.current) hideStill();
     // Whether it should be moving now, for the watch: not on an empty stretch, a held frame or past its end.
     const before = watch.expected.current.clock;
     watch.expected.current = { playing: isPlaying && !(runs && !run) && source.rate > 0.1 && !(v?.duration && (run ? run.from + source.t - run.at : source.t) >= v.duration), clock: t };
@@ -432,6 +444,8 @@ export const ReviewPicture: React.FC<
     const playing = isPlaying && !past;
     if (playing && v.paused) v.play().catch(() => {});
     if (!playing && !v.paused) v.pause();
+    // A jump, and its copy is there: that takes over while it lands, over the frame there was.
+    if (playing && best !== url && Math.abs(v.currentTime - target) > 0.2) keepStill();
     const did = followClock(v, target, playing, Math.min(16, Math.max(0.0625, playbackRate * source.rate)), followState.current, performance.now(), run ? Math.min(run.to - 0.02, v.duration || run.to) : v.duration || Number.POSITIVE_INFINITY);
     if (playing && (did === 'seek' || did === 'chase') && best !== url) setBehind(true);
     // A jump while the clock ran on evenly: the picture had fallen behind, nobody moved the playhead.
@@ -502,7 +516,8 @@ export const ReviewPicture: React.FC<
           v.playbackRate = playbackRate;
           if (v !== ref.current) return;
           if (opening.opened()) noteVideo("the project's video", url, 'it was opened again and plays', v);
-          setError(null);
+          // In a damaged part it opens and fails again: what is said of it stays until a picture is there.
+          setError((was) => (was === DAMAGED ? was : null));
           const start = runs ? runAt(runs, currentTime) : null;
           const at = start ? start.from + currentTime - start.at : currentTime;
           v.currentTime = Math.min(at, v.duration || at);
@@ -519,6 +534,7 @@ export const ReviewPicture: React.FC<
           if (e.currentTarget !== ref.current) return;
           seekLanded(followState.current);
           hideStill();
+          if (error === DAMAGED) setError(null);
           // Scrubbed on while that seek was landing: go to where the playhead is now.
           if (!isPlaying) follow(lastTime.current);
         }}
@@ -534,7 +550,7 @@ export const ReviewPicture: React.FC<
             return;
           }
           // It never opened, or went on failing: tried again before anything is said of it.
-          opening.failed();
+          opening.failed(v.readyState >= 1 ? lastTime.current : null);
         }}
       />
       ))}

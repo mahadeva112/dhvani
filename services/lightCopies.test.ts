@@ -97,7 +97,7 @@ test('a failure leaves the video as it is and the next one goes on; a file no co
   assert.equal(log.length, 3, 'a failed one is not tried round and round');
 });
 
-test('a copy deleted, or not readable, gives the video back; a viewer is told of every change', async () => {
+test('a copy that does not play gives the video back; a viewer is told of every change', async () => {
   const { lights, done, disk } = store();
   const a = video('a');
   let told = 0;
@@ -106,14 +106,64 @@ test('a copy deleted, or not readable, gives the video back; a viewer is told of
   done.a();
   await tick();
   const version = lights.version();
-  await lights.remove(a);
-  assert.deepEqual([lights.of(a).url, lights.of(a).copy, disk.size], [null, null, 0]);
+  // A clip knows only the copy it was given.
+  await lights.refuse(lights.of(a).copy!);
+  assert.deepEqual([lights.of(a).url, lights.of(a).copy, lights.of(a).state, disk.size], [null, null, 'failed', 0]);
+  await lights.refuse(video('another'));
   assert.ok(lights.version() > version);
   const now = told;
   off();
   lights.setPlay(false);
   assert.ok(now > 3);
   assert.equal(told, now);
+});
+
+test('off and on again tries the ones that failed once more; what the user asks for is not made quietly', async () => {
+  const asked: boolean[] = [];
+  const { lights, log } = store(undefined, { make: async (file, _facts, how) => { log.push(file.name); asked.push(how.asked); throw new Error('no room'); } });
+  const a = video('a');
+  await lights.want(a);
+  await tick();
+  assert.equal(lights.of(a).state, 'failed');
+  lights.setAuto(false);
+  lights.setAuto(true);
+  await tick();
+  assert.deepEqual(log, ['a', 'a']);
+  await lights.want(a, { asked: true });
+  await tick();
+  assert.deepEqual(asked, [false, false, true]);
+});
+
+test('an older proxy that does not play is let go for good, and a copy is made in its place', async () => {
+  const { lights, log, done } = store();
+  const a = video('a');
+  let dropped = 0;
+  const give = () => lights.give(a, video('old proxy'), () => (dropped += 1));
+  give();
+  assert.equal(lights.of(a).url, 'blob:old proxy');
+  await lights.refuse(a);
+  give();
+  assert.deepEqual([lights.of(a).url, lights.of(a).state, dropped], [null, 'failed', 1]);
+  lights.setAuto(false);
+  lights.setAuto(true);
+  await tick();
+  assert.deepEqual([log.at(-1), lights.of(a).state], ['a', 'making']);
+  done.a();
+  await tick();
+  assert.equal(lights.of(a).url, 'blob:a (light)');
+});
+
+test('a project closed takes its videos out of the queue, and they are asked for again when it opens', async () => {
+  const { lights, log, done } = store();
+  const [a, b] = [video('a'), video('b')];
+  for (const f of [a, b]) await lights.want(f);
+  for (const f of [a, b]) lights.leave(f);
+  assert.deepEqual([a, b].map((f) => lights.of(f).state), ['making', 'light']);
+  done.a();
+  await tick();
+  assert.deepEqual(log, ['a']);
+  await lights.want(b);
+  assert.deepEqual(log, ['a', 'b']);
 });
 
 test('which videos are worth a copy', () => {
@@ -209,13 +259,13 @@ test('a copy that stands in and cannot be read is made once more, not round and 
   await tick();
   made['camera 2']();
   await tick();
-  await lights.remove(camera);
+  await lights.refuse(camera);
   assert.equal(lights.of(camera).state, 'making');
   assert.equal(playFile(camera), camera);
   made['camera 2']();
   await tick();
-  await lights.remove(camera);
-  assert.equal(lights.of(camera).state, 'heavy');
+  await lights.refuse(camera);
+  assert.equal(lights.of(camera).state, 'failed');
 
   const other = video('camera 3');
   const ready = lights.ready(other);

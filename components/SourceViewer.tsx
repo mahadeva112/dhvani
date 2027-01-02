@@ -19,6 +19,8 @@ export type SourceMarks = { in: number; out: number | null };
 export const SourceViewer: React.FC<{
   file?: File;
   sourceUrl?: string;
+  /** A light copy of it with its sound, to jump in it at once; it takes over when this stands still. */
+  light?: string | null;
   marks: SourceMarks;
   onMarks: (marks: SourceMarks) => void;
   /** The track Insert and Overwrite go to. */
@@ -35,20 +37,36 @@ export const SourceViewer: React.FC<{
   onSubclip?: (from: number, to: number) => void;
   /** The file's name is shown above the viewer already (Turbo's dual viewer), so not on the picture. */
   named?: boolean;
-}> = ({ file, sourceUrl, marks, onMarks, track, busy, onPlace, onPreview, active = true, named = false, at = null, onSubclip }) => {
+}> = ({ file, sourceUrl, light = null, marks, onMarks, track, busy, onPlace, onPreview, active = true, named = false, at = null, onSubclip }) => {
   const [url, setUrl] = useState<string | null>(null);
   const video = useRef<HTMLVideoElement>(null);
   const bar = useRef<HTMLDivElement>(null);
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [playing, setPlaying] = useState(false);
+  const lightNow = useRef(light);
+  lightNow.current = light;
+  /** The file itself; a copy that did not play; and where it stood when the other took over. */
+  const own = useRef<string | null>(null);
+  const bad = useRef<string | null>(null);
+  const kept = useRef<number | null>(null);
+  const change = (to: string | null) => {
+    kept.current = time;
+    setUrl(to);
+  };
   useEffect(() => {
     const made = file ? URL.createObjectURL(playFile(file)) : sourceUrl ?? null;
-    setUrl(made);
+    own.current = made;
+    kept.current = null;
+    setUrl(lightNow.current ?? made);
     setTime(0);
     setPlaying(false);
     return () => { if(file&&made) URL.revokeObjectURL(made); };
   }, [file,sourceUrl]);
+  useEffect(() => {
+    const best = light && light !== bad.current ? light : own.current;
+    if (!playing && duration && url && best && url !== best) change(best);
+  }, [light, playing, duration]);
   useEffect(()=>{if(!active)video.current?.pause()},[active]);
   const out = marks.out ?? duration;
   const seek = (t: number) => {
@@ -132,7 +150,18 @@ export const SourceViewer: React.FC<{
             preload="auto"
             disablePictureInPicture
             className="absolute inset-0 w-full h-full object-contain"
-            onLoadedMetadata={(e) => setDuration(e.currentTarget.duration || 0)}
+            onLoadedMetadata={(e) => {
+              const at = kept.current;
+              kept.current = null;
+              // The same video as before: it stands where it stood.
+              if (at !== null && duration) e.currentTarget.currentTime = at;
+              else setDuration(e.currentTarget.duration || 0);
+            }}
+            onError={() => {
+              if (url === own.current) return;
+              bad.current = url;
+              change(own.current);
+            }}
             onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
             onPlay={() => setPlaying(true)}
             onPause={() => setPlaying(false)}

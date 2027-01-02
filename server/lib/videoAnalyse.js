@@ -116,8 +116,11 @@ export const findScenes = async (input, { threshold = SCENE_THRESHOLDS.normal, s
 export const LIGHT_SIDES = { least: 240, most: 1080 };
 /** Bits a second for a copy of this many pixels at this many frames a second: 4 Mbit for 1280×720 at 25. */
 export const lightRate = (width, height, fps = 25) => Math.round(Math.max(500_000, 4_000_000 * ((width * height) / (1280 * 720)) * Math.max(1, fps / 30) ** 0.6));
-/** A picture with clear parts, from its `-i` report: a copy in H.264 would lose them. */
-export const hasClearParts = (report = '') => /Video:[^\n]*\b(yuva\w*|rgba\w*|bgra\w*|argb|abgr|gbrap\w*|ya\d+\w*|pal8)\b/.test(report) || /alpha_mode\s*:\s*1/i.test(report);
+/** A picture with clear parts, from its `-i` report: a copy in H.264 would lose them. Its cover picture may have some. */
+export const hasClearParts = (report = '') => {
+  const picture = (report.match(/Video:[^\n]*/g) ?? []).find((line) => !line.includes('(attached pic)')) ?? '';
+  return /\b(yuva\w*|rgba\w*|bgra\w*|argb|abgr|gbrap\w*|ya\d+\w*|pal8)\b/.test(picture) || /alpha_mode\s*:\s*1/i.test(report);
+};
 
 /**
  * How a light copy takes its video's sound along, so that the sound jumps as
@@ -127,23 +130,28 @@ export const hasClearParts = (report = '') => /Video:[^\n]*\b(yuva\w*|rgba\w*|bg
 export const lightSound = (report = '') => {
   const sounds = report.match(/Stream #\d+:\d+[^\n]*: Audio: \w+/g) ?? [];
   if (sounds.length !== 1) return null;
+  // More than an MP4 takes.
+  if (Number(new RegExp(`${sounds[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[^\\n]*?, (\\d+) channels`).exec(report)?.[1]) > 8) return null;
   const codec = /Audio: (\w+)/.exec(sounds[0])[1];
   if (codec === 'aac' || codec === 'mp3') return ['-c:a', 'copy'];
   return /^(pcm_|flac$|alac$)/.test(codec) ? ['-c:a', 'flac', '-strict', '-2'] : null;
 };
 
 /** The ffmpeg arguments for a light copy: small, a key frame each half second so a jump in it is quick, its sound untouched (`sound`) or left out. */
-export const proxyArgs = (input, output, { side, rate, encoder, colour = [], sound = null }) => [
+export const proxyArgs = (input, output, { side, rate, encoder, colour = [], untold = null, sound = null }) => [
   '-hide_banner', '-loglevel', 'error', '-nostats', '-progress', 'pipe:1',
   ...(encoder.name === 'libx264' ? [] : ['-hwaccel', 'auto']),
+  // A recording cut out of a longer one may not start at 0, and is played by the times it has.
+  '-copyts',
   '-i', input,
-  '-map', '0:v:0', ...(sound ? ['-map', '0:a:0', ...sound] : ['-an']), '-sn', '-dn',
+  '-map', '0:V:0', ...(sound ? ['-map', '0:a:0', ...sound] : ['-an']), '-sn', '-dn',
   // The shorter side, whichever way round it is shown.
-  '-vf', `scale=w='if(gt(iw,ih),-2,${side})':h='if(gt(iw,ih),${side},-2)',format=${encoder.pix}`,
-  // Every frame at its own time, as the original: the copy plays on the same clock.
-  '-fps_mode', 'passthrough',
+  // ffmpeg 7.1 and later turns a picture that does not say its colours into the ones it is to say: told before (server/lib/colourMatrix.js), it leaves them.
+  '-vf', `scale=w='if(gt(iw,ih),-2,${side})':h='if(gt(iw,ih),${side},-2)'${untold ? `:in_color_matrix=${untold}:out_color_matrix=${untold},setparams=colorspace=${untold}` : ''},format=${encoder.pix}`,
+  // Every frame at its own time, as the original, and not to the nearest 25th (a screen recorded has few frames, then many): the copy plays on the same clock.
+  '-fps_mode', 'passthrough', '-enc_time_base', '-1',
   '-c:v', encoder.name, ...encoder.args(rate).map(String),
-  '-g', '12', '-keyint_min', '1',
+  '-g', '12', '-keyint_min', '1', '-bf', '0',
   // A file that does not say its colours is taken by its size, and the copy has another: it says what the original was taken for.
   ...colour,
   '-movflags', '+faststart',
@@ -153,8 +161,8 @@ export const proxyArgs = (input, output, { side, rate, encoder, colour = [], sou
 /** The same for a picture with clear parts, as a WebM that keeps them; without its sound, which such a picture hardly ever has. */
 export const clearProxyArgs = (input, output, { side, rate }) => [
   '-hide_banner', '-loglevel', 'error', '-nostats', '-progress', 'pipe:1',
-  '-i', input,
-  '-map', '0:v:0', '-an', '-sn', '-dn',
+  '-copyts', '-i', input,
+  '-map', '0:V:0', '-an', '-sn', '-dn',
   '-vf', `scale=w='if(gt(iw,ih),-2,${side})':h='if(gt(iw,ih),${side},-2)',format=yuva420p`,
   '-fps_mode', 'passthrough',
   '-c:v', 'libvpx-vp9', '-auto-alt-ref', '0', '-b:v', String(rate), '-deadline', 'realtime', '-cpu-used', '7', '-row-mt', '1',
@@ -182,9 +190,6 @@ export const makeProxyVideo = async (input, output, { side = 720, quiet = false,
   const share = lines / Math.min(streams.width, streams.height);
   const fps = Number(/, ([\d.]+) fps/.exec(report)?.[1]) || 25;
   const rate = lightRate(streams.width * share, streams.height * share, fps);
-  const said = pictureFormat(report).colour;
-  const taken = matrixOf(report, streams.height) === 'bt709' ? 'bt709' : 'smpte170m';
-  const colour = said.includes('-colorspace') ? said : ['-colorspace', taken, '-color_primaries', taken, '-color_trc', taken];
   const source = { width: streams.width, height: streams.height };
   if (clear) {
     onEncoder?.('Processor');
@@ -193,23 +198,32 @@ export const makeProxyVideo = async (input, output, { side = 720, quiet = false,
     onProgress?.(1);
     return { encoder: 'Processor', side: lines, sound: false, clear: true, duration: streams.duration, source };
   }
+  const said = pictureFormat(report).colour;
+  const taken = matrixOf(report, streams.height) === 'bt709' ? 'bt709' : 'smpte170m';
+  const colour = said.includes('-colorspace') ? said : ['-colorspace', taken, '-color_primaries', taken, '-color_trc', taken];
+  const untold = !said.includes('-colorspace') && taken === 'bt709' ? taken : null;
   const sound = lightSound(report);
   const encoders = await workingEncoders();
   if (encoders.length === 0) throw new ApiError('No video encoder works here.', { status: 503, code: 'no_encoder' });
   let lastError = null;
-  for (const encoder of encoders) {
+  let begun = false;
+  // A sound that an MP4 will not take after all stops it before the first frame: then the picture alone.
+  const tries = [...encoders.map((encoder) => ({ encoder, sound })), ...(sound ? encoders.map((encoder) => ({ encoder, sound: null })) : [])];
+  for (const [n, { encoder, sound: along }] of tries.entries()) {
+    if (begun && n >= encoders.length) break;
     onEncoder?.(encoder.label);
     onProgress?.(0);
     try {
-      await runWithProgress(binary, proxyArgs(input, output, { side: lines, rate, encoder, colour, sound }), {
+      await runWithProgress(binary, proxyArgs(input, output, { side: lines, rate, encoder, colour, untold, sound: along }), {
         signal,
         quiet,
         onTime: (seconds) => {
+          begun ||= seconds > 1;
           if (streams.duration > 0) onProgress?.(Math.min(0.999, seconds / streams.duration));
         },
       });
       onProgress?.(1);
-      return { encoder: encoder.label, side: lines, sound: sound !== null, duration: streams.duration, source };
+      return { encoder: encoder.label, side: lines, sound: along !== null, duration: streams.duration, source };
     } catch (err) {
       if (signal?.aborted) throw err;
       lastError = err;

@@ -127,7 +127,7 @@ import { isQueueRunning, queueItems, setQueueRunning, updateQueueItem } from './
 import { isOriginalNeedsStep, isStorageFullError, reportError } from './services/errorPopup';
 import { isHeavyPicture } from './services/heavyVideo';
 import { lightCopies } from './services/lightCopiesApp';
-import { useLightCopy } from './components/useLightCopy';
+import { useLightSound } from './components/useLightCopy';
 import { linkFor, onOpenLinked, openLinked, rememberHandle } from './services/fileLinks';
 import {
   synthesizeSpeech,
@@ -2399,8 +2399,7 @@ export default function App() {
    * copy has the same sound, packet for packet, and jumps at once; it takes
    * over when the player stands still.
    */
-  const sourceLight = useLightCopy(activeJob?.file);
-  const lightSound = sourceLight.sound ? sourceLight.url : null;
+  const lightSound = useLightSound(activeJob?.file);
   const [soundFrom, setSoundFrom] = useState<string | null>(null);
   useEffect(() => {
     if (soundFrom !== lightSound && !isPlaying) setSoundFrom(lightSound);
@@ -3144,7 +3143,7 @@ export default function App() {
         if (el.readyState >= 1) logToBackend(`Player: the sound failed again and again and was stopped (${why}).`);
         // It was the light copy's: the video's own plays again.
         const copied = queueRef.current.find((job) => job.id === activeJobIdRef.current)?.file;
-        if (copied && lightCopies.of(copied).url === el.getAttribute('src')) void lightCopies.remove(copied);
+        if (copied && lightCopies.of(copied).url === el.getAttribute('src')) void lightCopies.refuse(copied);
         // The button must not say it plays when nothing can.
         if (playing) pauseAll();
         return;
