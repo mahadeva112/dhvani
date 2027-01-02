@@ -175,6 +175,8 @@ export interface TextItem {
   screen?: { from: string; line?: number };
   /** One of the second subtitle track (ST2, services/secondSubtitles.ts): a lane of its own under the captions. */
   sub2?: boolean;
+  /** Half of a second subtitle of one word cut in two: both halves say it, and joined they say it once. */
+  twin?: boolean;
   /** Set on a text that copies a reference's animation (the Screen page's Copy animation): its own lane, by language. */
   copy?: TextCopy;
   /**
@@ -1076,6 +1078,7 @@ export const normalizeTextItems = (raw: unknown): TextItem[] => {
             }
           : {}),
         ...(r.sub2 === true ? { sub2: true } : {}),
+        ...(r.twin === true ? { twin: true } : {}),
         ...(normalizeCopy(r.copy) ? { copy: normalizeCopy(r.copy) } : {}),
         ...(normalizeTextKeys(r.keys) ? { keys: normalizeTextKeys(r.keys) } : {}),
         ...(normalizeFollow(r.follow) ? { follow: normalizeFollow(r.follow) } : {}),

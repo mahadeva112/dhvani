@@ -252,9 +252,11 @@ test('Video edit, the captions and the Cast are steps too, a slider drag on one 
   const s0 = synced('e1');
   const s1: HistoryState = { ...s0, videoTexts: [textA] };
   assert.equal(describeProjectChange(s0, s1)?.label, 'Add text');
-  const s2: HistoryState = { ...s1, videoTexts: [{ ...textA, start: 0.5 }] };
-  const s3: HistoryState = { ...s2, videoTexts: [{ ...textA, start: 0.7 }] };
+  const s2: HistoryState = { ...s1, videoTexts: [{ ...textA, x: 0.5 }] };
+  const s3: HistoryState = { ...s2, videoTexts: [{ ...textA, x: 0.7 }] };
   assert.deepEqual(describeProjectChange(s1, s2), { label: 'Text', key: 'text:a' });
+  // In time, each trim and move is a step of its own.
+  assert.deepEqual(describeProjectChange(s1, { ...s1, videoTexts: [{ ...textA, start: 0.5 }] }), { label: 'Text timing' });
   const s4: HistoryState = { ...s3, cast: { Speaker: { voiceId: 'v2' } } as unknown as HistoryState['cast'] };
   assert.equal(describeProjectChange(s3, s4)?.label, 'Cast');
 

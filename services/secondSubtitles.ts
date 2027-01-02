@@ -78,8 +78,8 @@ export const tidyCues = (cues: PlainCue[]): PlainCue[] => {
 export const cuesFromSrtText = (srt: string): PlainCue[] => tidyCues(captionsFromSrt(srt).map(({ start, end, text }) => ({ start, end, text })));
 
 /** What a look for all of them is made of: everything but the words, the times and what it is. */
-export type SecondLook = Omit<TextItem, 'id' | 'text' | 'start' | 'end' | 'sub2'>;
-export const lookOfText = ({ id: _id, text: _text, start: _start, end: _end, sub2: _sub2, ...look }: TextItem): SecondLook => look;
+export type SecondLook = Omit<TextItem, 'id' | 'text' | 'start' | 'end' | 'sub2' | 'twin'>;
+export const lookOfText = ({ id: _id, text: _text, start: _start, end: _end, sub2: _sub2, twin: _twin, ...look }: TextItem): SecondLook => look;
 
 /** How a new second track looks: small, light yellow, outlined, under the captions. */
 const FIRST_LOOK: Partial<TextItem> = { size: 3.4, x: 0.5, y: 0.955, font: 'Nirmala UI', bold: false, color: '#ffe58f', accent: '#000000', effect: 'shadow', animIn: 'none', animOut: 'none', loop: 'none' };

@@ -15,6 +15,15 @@ window.WHATS_NEW = [
     ],
   },
   {
+    version: '1.7.23',
+    changes: [
+      'Texts on T1 and T2 and the second subtitles are trimmed, moved and cut as the captions are since 1.7.21: edges go frame by frame, the middle of a cut moves the cut, , and . move the green edge, and Delete on a cut joins its two halves.',
+      'Alt + drag copies a text. With a text picked, S or Ctrl + B cuts it at the playhead and G joins it again. Each trim, move and cut is an Undo step of its own.',
+      'A second subtitle that is cut shares its words between the halves, and two of them never show at once. Texts on T1 and T2 can still be on screen together.',
+      'A text dragged from T1 down to T2, or back up, shows where it will land.',
+    ],
+  },
+  {
     version: '1.7.22',
     changes: [
       'AI apps such as Claude can finish a reel without clicking in the window: captions cut into phrases that mean something, each timed on the dub, in your words exactly.',

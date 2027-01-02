@@ -11,6 +11,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - **ProRes, DNxHR, MXF, MPEG-2 and other videos the page cannot show** were refused ("cannot play here"), or came as a black V1. Dhvani now makes a light copy and edits with it: it says how much is made, puts the clip where you dropped it, and every viewer, film strip, still and tracker goes by the copy. **The MP4 and DaVinci export are made from the file itself**, at its full size (`services/playFile.ts`, `services/readPlayable.ts`).
 - **ProRes 4444 with clear parts keeps them:** its copy is a see-through WebM.
+- The MP4 is made from the file itself, at the size and in the shape it is shown in: filmed upright, or with wide pixels (XDCAM, HDV), too. MXF and MPEG files also open as a project's own video.
+- You can go on working while a copy is made: what you drop in the Media bin goes on coming when you look elsewhere, and a clip on its way to the timeline waits in the bin when Video edit is closed first.
 - Such a copy is made before any other, also with "Light copies by themselves" off, as there is nothing else to show. It is kept on this computer, so the project opens with it again.
 - Remove a thing and Enlarge need the file's own pixels, so they still do not take such a file.
 
@@ -22,6 +24,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - **Export › Format has HDR · H.265 HLG and HDR10 · H.265 PQ.** A video filmed in HDR keeps its light instead of being brought to ordinary colours. Ordinary clips, pictures, texts and captions go in as bright as they are on an ordinary screen, their white at 203 nits. The viewer goes on showing ordinary colours.
 - **From a camera's log too:** where a look has its Camera set, its light goes straight to HDR, and the rest of the look works on that. The camera has to be in the first node, on the whole picture.
+- A green screen works in an HDR film, except on a video that was itself filmed in HDR: the export says so.
 - What is drawn on a stretch of an HDR video by Motion's effects or drawn masks is in ordinary colours there.
 - AI apps: `format` on `dhvani_app_export_video`.
 
