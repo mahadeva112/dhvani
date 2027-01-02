@@ -1883,7 +1883,7 @@ export const VideoEditWindow: React.FC<{
   linkKeys.current = { linked: captionsLinked, change: onCaptionsLinkedChange };
   const editKeys = useRef({ swap: (_way: 1 | -1) => {}, blade: false, setBlade: (_on: boolean) => {}, split: (): boolean => false, join: (): boolean => false, mute: (): boolean => false, retake: (): boolean => false, remove: (_ripple: boolean): boolean => false, loop: () => {}, trimHere: (_edge: 'start' | 'end') => {}, switchPicked: (): boolean => false });
   /** Ctrl + A / C / V, , and . , Delete and Esc on what is picked: filled in further down. */
-  const groupKeys = useRef({ selectAll: () => {}, copy: () => {}, cut: () => {}, paste: () => {}, canPaste: (): boolean => false, nudge: (_frames: number) => {}, remove: (_ripple?: boolean) => {}, removePicked: () => {}, duplicate: () => {}, clear: () => {}, count: (): number => 0 });
+  const groupKeys = useRef({ selectAll: () => {}, copy: () => {}, cut: () => {}, paste: () => {}, canPaste: (): boolean => false, nudge: (_frames: number) => {}, remove: (_ripple?: boolean) => {}, removePicked: () => {}, onCaption: (): boolean => false, duplicate: () => {}, clear: () => {}, count: (): number => 0 });
   /**
    * J/K/L as Resolve's shuttle (pack 2, 2026-12-17). L plays, and again 2×, 4×, 8× (on the player's own speed);
    * J plays backwards the same way, by putting the playhead back a little every frame (the sound stays quiet,
@@ -2095,7 +2095,7 @@ export const VideoEditWindow: React.FC<{
       else if (group.count() > 1 && e.key === 'Escape') group.clear();
       else if (!mod && e.altKey && !e.shiftKey && k === 'x' && !inSource) rangeKeys.current.clear();
       // A caption picked: that one, as Resolve cuts what is picked.
-      else if (mod && !e.shiftKey && !e.altKey && k === 'b' && picking === 'caption') done = editKeys.current.split();
+      else if (mod && !e.shiftKey && !e.altKey && k === 'b' && picking === 'caption' && group.onCaption()) done = editKeys.current.split();
       else if (mod && !e.shiftKey && !e.altKey && k === 'b') {
         // Every track at the playhead, as Resolve's Ctrl + B: the clips over V1, and V1 itself.
         const clipsCut = lane.cutAtPlayhead({ quiet: true });
@@ -3273,6 +3273,9 @@ export const VideoEditWindow: React.FC<{
       drag.current = { lane: box, index, grip, still, copy, t0: lane.timeAt(e.clientX), x0: e.clientX, moved: false, marks, which: along.which, goes: along.goes, by: 0, next: null };
       box.setPointerCapture(e.pointerId);
       box.style.cursor = CAPTION_CURSOR[grip];
+      // What is picked is this one, as it is now: the list may change under it when it is let go.
+      pickToCome.current = null;
+      pickedCue.current = cue;
       setPicked(index);
       setFocus('caption');
       const [left, right] = [String(index), String(index + 1)];
@@ -3286,7 +3289,10 @@ export const VideoEditWindow: React.FC<{
     },
     move: (e: React.PointerEvent<HTMLElement>, lane: Pick<LaneClock, 'timeAt'>) => {
       const d = drag.current;
-      if (!d || d.still) return;
+      if (!d) return;
+      // Let go where nobody heard it.
+      if (!(e.buttons & 1)) return captionDragRef.current.end(false);
+      if (d.still) return;
       if (!d.moved && Math.abs(e.clientX - d.x0) < DRAG_PX) return;
       d.moved = true;
       const list = captionsRef.current;
@@ -3357,6 +3363,7 @@ export const VideoEditWindow: React.FC<{
       setDraft(null);
       setCaptionTold(null);
       if (!keep || !d.moved || Math.abs(d.by) < 0.0005) {
+        pickedCue.current = captionsRef.current[d.index] ?? null;
         setPicked(d.index);
         if (!keep || d.moved) return;
         // A click only picks it, as Resolve's: the playhead stays where it is to be cut. Twice: the playhead goes to it.
@@ -3372,6 +3379,12 @@ export const VideoEditWindow: React.FC<{
   };
   const captionDragRef = useRef(captionDrag);
   captionDragRef.current = captionDrag;
+  useEffect(() => {
+    // Another window in front, or the lane gone: nothing is held any more, and the keys are everyone's again.
+    const letGo = () => captionDragRef.current.end(false);
+    window.addEventListener('blur', letGo);
+    return () => window.removeEventListener('blur', letGo);
+  }, []);
   /** The edge or cut picked on the captions, moved by frames or taken out. */
   const captionEdge = useEdgePick('caption', {
     step: ({ left, right }, frames) => {
@@ -3392,6 +3405,7 @@ export const VideoEditWindow: React.FC<{
       captionOps.current.join(n);
       // Nothing stays picked: a second Delete would take the whole caption.
       pickCaption(-1, undefined);
+      dubActions.current?.unpick();
       pickEdge(null);
       return true;
     },
@@ -3888,6 +3902,7 @@ export const VideoEditWindow: React.FC<{
           onPointerMove={(e) => captionDragRef.current.move(e, { timeAt })}
           onPointerUp={(e) => captionDragRef.current.end(true, e.timeStamp)}
           onPointerCancel={() => captionDragRef.current.end(false)}
+          onLostPointerCapture={() => captionDragRef.current.end(false)}
           onContextMenu={(e) => {
             e.preventDefault();
             openLaneMenu.current({ x: e.clientX, y: e.clientY, t: timeAt(e.clientX), kind: 'captions' });
@@ -4937,6 +4952,7 @@ export const VideoEditWindow: React.FC<{
     }
     setMulti([]);
     // Its caption just gone, a second Delete is for nothing: a dub line picked before it is not what the user sees picked.
+    if (m.captions.length > 0) dubActions.current?.unpick();
     setFocus(m.captions.length > 0 ? 'caption' : null);
   };
   /** Every clip, text, look and caption picked (Ctrl + A). */
@@ -5089,6 +5105,7 @@ export const VideoEditWindow: React.FC<{
     canPaste: () => copiedPicture() !== null,
     nudge: (frames: number) => shiftKeysBy(pickedKeys(), frames / timecodeFps()),
     remove: (ripple = false) => removeKeys(multiRef.current, ripple),
+    onCaption: () => Boolean(captionsRef.current[picked]),
     removePicked: () => {
       const keys = pickedKeys();
       if (keys.length > 0) removeKeys(keys);

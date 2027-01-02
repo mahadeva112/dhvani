@@ -174,5 +174,7 @@ test('back on its words, also when a word was trimmed off it', () => {
   const list: EditedSubtitle[] = [{ start: 0.1, end: 0.6, text: 'a a', placed: true, endHeld: true }, { start: 2.1, end: 3.9, text: 'b b' }];
   assert.deepEqual(onItsWords(list, 0, words), { start: 0.1, end: 1.9, text: 'a a' });
   assert.equal(onItsWords(list, 1, words), null);
+  // Put past the other, it does not take that one's words.
+  assert.equal(onItsWords([{ ...list[0], start: 6, end: 7 }, { ...list[1], start: 8, end: 9 }], 0, words), null);
   assert.equal(onItsWords([{ ...list[0], start: 0.1, end: 1.9 }, list[1]], 0, words), null);
 });

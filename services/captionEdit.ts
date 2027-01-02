@@ -175,7 +175,7 @@ export const joinCaptions = (a: EditedSubtitle, b: EditedSubtitle, limits: Subti
   const { auto: _auto, words: looks, awaits: _awaits, endHeld: _held, off: _off, twin: _twin, ...own } = a;
   const merged = mergeSubtitles(a, b, limits);
   // One word cut in two is on both sides: joined, it is that word again.
-  const same = Boolean(a.twin && b.twin && a.text === b.text);
+  const same = Boolean(a.twin && b.twin && a.text === b.text && Math.abs(b.start - a.end) < MEET);
   const count = tokens(a.text).length;
   const all = { ...looks, ...(!same && Object.fromEntries(Object.entries(b.words ?? {}).map(([k, look]) => [String(Number(k) + count), look]))) };
   return { ...own, ...merged, ...(same && { text: a.text, twin: true }), ...(a.off && b.off && { off: true }), ...((a.placed || b.placed) && { placed: true }), ...(b.endHeld && { endHeld: true }), ...(Object.keys(all).length > 0 && { words: all }) };
@@ -207,7 +207,10 @@ export const onItsWords = (cues: EditedSubtitle[], n: number, words: WordTime[])
   const counts = cues.map((c) => tokens(c.text).length);
   const measured = measuredWordsFor(cue, words);
   const from = counts.slice(0, n).reduce((a, b) => a + b, 0);
-  const own = counts.reduce((a, b) => a + b, 0) === words.length ? words.slice(from, from + counts[n]) : measured;
+  const counted = counts.reduce((a, b) => a + b, 0) === words.length ? words.slice(from, from + counts[n]) : [];
+  // By count only while it is still over them: one put past another is not in the order the words are said.
+  const over = counted.length > 0 && counted[0].start < cue.end && counted[counted.length - 1].end > cue.start;
+  const own = over ? counted : measured;
   if (!own?.length) return null;
   const start = ms(Math.max(own[0].start, cues[n - 1]?.end ?? 0));
   const end = ms(Math.min(own[own.length - 1].end, cues[n + 1]?.start ?? Infinity));
