@@ -107,6 +107,7 @@ import { noteVideo, videoErrorText } from '../services/videoWatch';
 import { getKeptCopy } from '../services/storageService';
 import { useOpenAgain } from './useOpenAgain';
 import { useLightCopy } from './useLightCopy';
+import { makeSequence, picturesApart } from '../services/pictureSequence';
 import { playFile } from '../services/playFile';
 import { cannotPlay, makingCopy, readPlayable } from '../services/readPlayable';
 import { lightCopies } from '../services/lightCopiesApp';
@@ -407,6 +408,23 @@ export const useVideoInsertLanes = (
     const errors: string[] = [];
     const notes: string[] = [];
     try {
+      // Numbered pictures of a film's own kinds (EXR, DPX, TIFF) come as one video; photographs stay photographs here (the Media bin asks).
+      const film = picturesApart(files).sure;
+      if (film.length > 0) {
+        const taken = new Set(film.flatMap((s) => s.files));
+        files = files.filter((f) => !taken.has(f));
+        subs = [];
+        for (const sequence of film) {
+          const what = sequence.frames === 1 ? sequence.name : `${sequence.name}: ${sequence.frames} pictures`;
+          try {
+            files = [...files, await makeSequence(sequence, timecodeFps(), { signal: task.signal, onShare: (share) => setMessage(`${what}, making ${sequence.frames === 1 ? 'it ready' : 'one video of them'} · ${Math.round(share * 100)}%`) })];
+          } catch (err) {
+            if (task.signal.aborted) return;
+            errors.push(`${what} could not be brought in: ${err instanceof Error ? err.message : String(err)}`);
+          }
+        }
+        if (task.signal.aborted) return;
+      }
       for (const [n, file] of files.entries()) {
         if (isImageFile(file)) {
           // A picture (logo, watermark, poster): held for a few seconds, no sound; drag its edge for longer.

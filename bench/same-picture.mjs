@@ -221,9 +221,16 @@ try {
     // Every video shown has landed, and what is drawn from it is drawn.
     await wait(250);
     await until('the picture to land', `[...document.querySelectorAll('video')].filter((v) => v.offsetParent).every((v) => !v.seeking && v.readyState >= 2)`);
-    await wait(450);
     const [x, y, width, height] = await js(box);
-    s.viewer = Buffer.from((await page.send('Page.captureScreenshot', { format: 'png', clip: { x, y, width, height, scale: 1 } })).data, 'base64');
+    const shoot = async () => Buffer.from((await page.send('Page.captureScreenshot', { format: 'png', clip: { x, y, width, height, scale: 1 } })).data, 'base64');
+    // Standing still: two looks a moment apart are the same. A busy computer draws late.
+    s.viewer = await shoot();
+    for (let k = 0, same = 0; k < 12 && same < 2; k++) {
+      await wait(160);
+      const again = await shoot();
+      same = again.equals(s.viewer) ? same + 1 : 0;
+      s.viewer = again;
+    }
   }
   said('the viewer was looked at');
   await app('export_video', { name: 'same-picture', folder: work, quality: 'high' });

@@ -22,11 +22,13 @@ SUPER and an i7-12700, made-up 1080p30 footage:
 
 What it says: the viewer needs no new engine. The MP4 is slow only where
 ffmpeg works a sum out for every pixel from its text (`geq`): green screens,
-masks, and less so the glow. Those are quick on the card, and much quicker in
-ffmpeg itself by a table (green screen, 4 to 28) or a mask made once (11 to
-118). Neither is in the app yet; the quick ways' pictures were 0.6 to 1.6 of 255
-off the slow ones' on average, with single pixels on hard edges far off, which
-has to be looked at first.
+masks, and less so the glow.
+
+What came of it, the same day, without a new engine: those sums are worked out
+once or as one matrix (`server/lib/quickMask.js`: two seconds of green screen in
+a five-second film, 18.8 s and now 2.8; an oval mask, 9.0 and now 2.5), and
+light copies have a key frame every 6 frames (backwards with four clips, 20
+pictures a second and now 28).
 
 Not tried: a 4K timeline, 60 pictures a second, a computer without a graphics
 card, a Mac, sound.

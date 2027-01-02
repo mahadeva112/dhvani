@@ -4,7 +4,7 @@ import { v1FxDrawn, v1SourceTime, type V1Fx } from '../services/v1Fx';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { useLiveFrame } from './useLiveTime';
-import { clockStalled, createFollowState, followClock, seekLanded } from '../services/videoFollow';
+import { clockStalled, createFollowState, followClock, seekLanded, onFrame } from '../services/videoFollow';
 import { deleteReviewVideo, getKeptCopy, getReviewVideo, saveReviewVideo } from '../services/storageService';
 import { reportError } from '../services/errorPopup';
 import { isVideoFile } from '../services/davinciExport';
@@ -414,7 +414,7 @@ export const ReviewPicture: React.FC<
       if (waiting && waiting.readyState >= 1 && next && next !== ready.current && next.at - t < READY_AHEAD) {
         ready.current = next;
         waiting.pause();
-        waiting.currentTime = next.from;
+        waiting.currentTime = onFrame(next.from);
       }
       // An empty stretch of V1 is black, as in the MP4.
       if (ref.current) ref.current.style.visibility = run ? '' : 'hidden';
@@ -520,7 +520,7 @@ export const ReviewPicture: React.FC<
           setError((was) => (was === DAMAGED ? was : null));
           const start = runs ? runAt(runs, currentTime) : null;
           const at = start ? start.from + currentTime - start.at : currentTime;
-          v.currentTime = Math.min(at, v.duration || at);
+          v.currentTime = Math.min(onFrame(at), v.duration || at);
           if (!v.videoWidth) {
             askForCopy();
             setError(NO_PICTURE);

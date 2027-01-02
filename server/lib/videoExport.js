@@ -487,6 +487,8 @@ export const isPictureFile = async (file) => {
  * thousandth) would show a frame late.
  */
 const EARLY = 0.002;
+/** A stream put at `seconds` of the film. Rounded: ffmpeg cuts a time down to its clock's step, and after `fps` a step is a whole frame, so 9.12 s at 25 came out a frame early. */
+const startsAt = (seconds, digits = 3) => `setpts='round(PTS-STARTPTS+${seconds.toFixed(digits)}/TB)'`;
 
 export const insertSettings = (clip) => {
   const bad = () => new ApiError('A video clip has invalid settings: export again.', { status: 400, code: 'export_bad_insert' });
@@ -849,7 +851,7 @@ export const insertPlan = (clip, { start = 0, end, frame, fps = 30, deep = false
   if (lead - from0 > 0.0005) filters.push(`trim=start=${(lead - from0).toFixed(3)}`);
   const shown = Math.max(0, clip.start + lead - start);
   const hidden = clip.start + until - start;
-  filters.push(`setpts=PTS-STARTPTS+${(clip.madeFile ? shown - EARLY : shown).toFixed(3)}/TB`);
+  filters.push(startsAt(clip.madeFile ? shown - EARLY : shown));
 
   // In a 10-bit film a clip keeps its own 10 bits, unless something on it is drawn by a filter that knows 8 only.
   if (deep) {
@@ -981,7 +983,7 @@ export const mainFxFilters = (fx, at, { input, image = null, base, output, name,
   if (fx.glitch) post.push(...glitchFilters(fx.glitch, at.from0, size.width, fx.glitchAmount));
   if (blurFrames(fx.motionBlur) > 1) post.push(`tmix=frames=${blurFrames(fx.motionBlur)}`);
   const shown = at.from - start;
-  post.push(`setpts=PTS-STARTPTS+${(fx.madeFile ? shown - EARLY : shown).toFixed(3)}/TB`);
+  post.push(startsAt(fx.madeFile ? shown - EARLY : shown));
   if (fx.chroma) {
     // The colour taken out, over what is put behind it.
     out.push(`${input}${pre.join(',')},split=2[${name}a][${name}b]`, `[${name}a]drawbox=c=0x${fx.color.slice(1)}:t=fill[${name}c]`, `[${name}b]${colourOut(chromaMatrix(fx.chroma), { opaque: true })}[${name}k]`);
@@ -1395,7 +1397,7 @@ export const buildExportArgs = ({ video, videoFrom = 0, still = null, matrix = n
       for (const [k, part] of (fx.smooth ?? []).entries()) {
         args.push('-framerate', num(fps, 3), '-start_number', String(part.first), '-t', num(part.count / fps, 4), '-i', part.files);
         const [seq, output] = [`[sm${n}_${k}]`, `[v1s${n}_${k}]`];
-        filters.push(`[${next++}:v]setpts=PTS-STARTPTS+${num(part.at - start, 5)}/TB${room ? `,${(hdr ? ordinaryIn(room.cube) : intoRoom).join(',')}` : ''}${seq}`, `${mainIn}${seq}overlay=eof_action=pass:repeatlast=0:format=auto${output}`);
+        filters.push(`[${next++}:v]${startsAt(part.at - start, 5)}${room ? `,${(hdr ? ordinaryIn(room.cube) : intoRoom).join(',')}` : ''}${seq}`, `${mainIn}${seq}overlay=eof_action=pass:repeatlast=0:format=auto${output}`);
         mainIn = output;
       }
     }

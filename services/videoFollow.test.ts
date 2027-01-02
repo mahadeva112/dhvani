@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { catchUpRate, CHASE_LOOK, clockStalled, createFollowState, followClock, seekLanded, JUMP, ON_CLOCK, STALL, START } from './videoFollow.ts';
+import { catchUpRate, CHASE_LOOK, clockStalled, createFollowState, followClock, seekLanded, JUMP, ON_CLOCK, STALL, START, onFrame } from './videoFollow.ts';
 
 const fakeVideo = (currentTime: number, playbackRate = 1) => ({ currentTime, playbackRate, seeking: false, readyState: 4 });
 
@@ -96,7 +96,12 @@ test('paused, the picture goes to the exact frame at the clock rate', () => {
   const state = createFollowState();
   const v = fakeVideo(10, 1.1);
   assert.equal(followClock(v, 10.05, false, 1, state, 0), 'seek');
-  assert.equal(v.currentTime, 10.05);
+  assert.equal(v.currentTime, onFrame(10.05));
+  // A time worked out a hair short of the frame's own start still shows that frame (25 a second: number 40, not 39).
+  const worked = 1 + (7.8 - 7.2);
+  assert.ok(worked < 1.6);
+  assert.equal(Math.floor(onFrame(worked) * 25), 40);
+  assert.equal(Math.floor(onFrame(1.6) * 25), 40);
   assert.equal(v.playbackRate, 1);
   assert.equal(followClock(v, 10.055, false, 1, state, 0), 'still');
 });

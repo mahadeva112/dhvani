@@ -1,3 +1,4 @@
+import { onFrame } from '../services/videoFollow';
 import { playFile } from '../services/playFile';
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ChevronLeft, ChevronRight, Pause } from 'lucide-react';
@@ -83,7 +84,7 @@ const Pane: React.FC<{ pane: TrimPane; t: number; label: string; on: boolean }> 
   // A seek waits for the one before it, then goes to wherever the cut is by then.
   const seek = () => {
     const v = video.current;
-    if (v && v.readyState >= 1 && !v.seeking && Math.abs(v.currentTime - want.current) > 0.012) v.currentTime = want.current;
+    if (v && v.readyState >= 1 && !v.seeking && Math.abs(v.currentTime - want.current) > 0.012) v.currentTime = onFrame(want.current);
   };
   useEffect(seek, [t, url]);
   return (

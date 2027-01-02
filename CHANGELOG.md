@@ -14,9 +14,34 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Such a copy is made before any other, also with "Light copies by themselves" off, as there is nothing else to show. It is kept on this computer, so the project opens with it again.
 - Remove a thing and Enlarge need the file's own pixels, so they still do not take such a file.
 
+### MP4s with a green screen or a mask are made many times quicker
+
+- Two seconds of green screen in a five-second 1080p film took 19 seconds to make; now 3. An oval mask, 9 and now 2.5. Crops that move, wipes and the iris are quicker too. The picture is the same: the sums are worked out once, or on one line, instead of for every pixel (`server/lib/quickMask.js`).
+
+### HDR films
+
+- **Export › Format has HDR · H.265 HLG and HDR10 · H.265 PQ.** A video filmed in HDR keeps its light instead of being brought to ordinary colours. Ordinary clips, pictures, texts and captions go in as bright as they are on an ordinary screen, their white at 203 nits. The viewer goes on showing ordinary colours.
+- **From a camera's log too:** where a look has its Camera set, its light goes straight to HDR, and the rest of the look works on that. The camera has to be in the first node, on the whole picture.
+- What is drawn on a stretch of an HDR video by Motion's effects or drawn masks is in ordinary colours there.
+- AI apps: `format` on `dhvani_app_export_video`.
+
+### More cameras, more bits
+
+- **Color › Camera has nine more logs:** Apple Log, ARRI LogC4, Blackmagic Film (Gen 5), Canon C-Log 2, DJI D-Log, Fujifilm F-Log and F-Log2, Nikon N-Log, RED Log3G10. DJI's D-Log M is not among them, as DJI never published it.
+- **In a 10-bit film (H.265 10-bit, ProRes, DNxHR, AV1, HDR) a clip over V1 keeps its own 10 bits.** Turned, masked, faded or keyframed ones are still in 8.
+
+### Numbered pictures as one video
+
+- **A render's PNGs, a film's EXR, DPX or TIFF frames** dropped in the Media bin become one video at the project's frame rate, clear parts kept, a missing number held. Numbered photographs are asked about first: one video, or separate pictures. A single EXR, DPX or TIFF comes in as a picture.
+
+### Backwards without a wait
+
+- J plays backwards at 28 pictures a second with four clips over V1, where it was 20: light copies have a key frame twice as often. Copies made before stay as they are.
+
 ### The MP4 against the viewer
 
-- `npm run same-picture` puts 17 things (clips moved, masked, multiplied, green screen, looks, a title, ProRes) on a timeline in the real app, takes the viewer's picture of each, makes the MP4 and compares the two (`bench/same-picture.mjs`).
+- **A clip could stand one frame behind in the viewer,** and one with keyframes could come one frame early in the MP4, at some start times and not at others (a start worked out as 1.5999999 s). Both now show the very frame.
+- `npm run same-picture` puts 18 things (clips moved, masked, cropped, multiplied, green screen, looks, a title, ProRes) on a timeline in the real app, takes the viewer's picture of each, makes the MP4 and compares the two (`bench/same-picture.mjs`).
 
 ### The picture and the playhead go together
 

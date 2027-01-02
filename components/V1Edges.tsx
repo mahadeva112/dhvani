@@ -1,3 +1,4 @@
+import { onFrame } from '../services/videoFollow';
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { LaneClock } from './SyncEditTimeline';
 import { formatTimecode } from './TimelineControls';
@@ -52,7 +53,7 @@ const EdgeFrame: React.FC<{ url: string; t: number; label: string }> = ({ url, t
   want.current = t;
   const seek = () => {
     const el = video.current;
-    if (el && el.readyState >= 1 && !el.seeking && Math.abs(el.currentTime - want.current) > 0.012) el.currentTime = want.current;
+    if (el && el.readyState >= 1 && !el.seeking && Math.abs(el.currentTime - want.current) > 0.012) el.currentTime = onFrame(want.current);
   };
   useEffect(seek, [t]);
   return (

@@ -175,7 +175,7 @@ test('buildExportArgs cuts the window before sizing the picture', () => {
 test('an old clip (no settings) is fitted inside the frame and centred, with nothing else done to it', () => {
   const plan = insertPlan({ file: 'i.media', start: 1, end: 4, from: 3, width: 1080, height: 1920 }, { start: 0, end: 10, frame: { width: 1280, height: 720 } });
   assert.equal(plan.seek, 3);
-  assert.deepEqual(plan.filters, ['setpts=PTS-STARTPTS', 'tpad=stop_mode=clone:stop_duration=3.000', 'trim=duration=3.000', 'scale=405:720:flags=lanczos', 'setsar=1', 'format=rgba', 'setpts=PTS-STARTPTS+1.000/TB']);
+  assert.deepEqual(plan.filters, ['setpts=PTS-STARTPTS', 'tpad=stop_mode=clone:stop_duration=3.000', 'trim=duration=3.000', 'scale=405:720:flags=lanczos', 'setsar=1', 'format=rgba', "setpts='round(PTS-STARTPTS+1.000/TB)'"]);
   assert.equal(plan.overlay, "overlay=x=640-w/2:y=360-h/2:format=auto:enable='gte(t,1.000)*lt(t,4.000)'");
 });
 
@@ -195,7 +195,7 @@ test('a clip with every setting: speed, crop, zoom, turn, opacity and fades, pla
     'colorchannelmixer=aa=0.8',
     'fade=t=in:st=0:d=0.500:alpha=1',
     'fade=t=out:st=3.000:d=1.000:alpha=1',
-    'setpts=PTS-STARTPTS+3.000/TB',
+    "setpts='round(PTS-STARTPTS+3.000/TB)'",
   ]);
   // The kept part's middle: 1440 − 21.6·sin 10°, 810 + 21.6·cos 10°.
   assert.equal(plan.overlay, "overlay=x=1436.25-w/2:y=831.27-h/2:format=auto:enable='gte(t,3.000)*lt(t,7.000)'");

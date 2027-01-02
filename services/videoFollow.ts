@@ -126,6 +126,14 @@ const settle = (state: FollowState) => {
 };
 
 /**
+ * Where to put a picture for it to show the frame `t` is the start of. A clip's
+ * time is worked out (1 + (7.8 - 7.2) is 1.5999999999999996), and that hair
+ * before the frame shows the one before it: the viewer stood a frame behind
+ * the MP4 (found by bench/same-picture.mjs, 2027-01-02).
+ */
+export const onFrame = (t: number) => t + 0.0005;
+
+/**
  * Moves `v` toward `target` (seconds in its file). `playing` says whether the
  * picture should be moving; `base` is the rate it plays at on the clock.
  * Returns what it did, for tests.
@@ -146,7 +154,7 @@ export const followClock = (
     if (v.playbackRate !== base) v.playbackRate = base;
     if (Math.abs(v.currentTime - target) <= PAUSED_TOLERANCE) return 'still';
     state.seekAskedAt = now;
-    v.currentTime = target;
+    v.currentTime = onFrame(target);
     return 'seek';
   }
   const raw = v.currentTime - target;
