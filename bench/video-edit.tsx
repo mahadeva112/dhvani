@@ -345,6 +345,7 @@ const Bench = () => {
       captions={captions}
       captionsEdited={false}
       onCaptionsChange={setCaptions}
+      onCaptionsWithDub={setCaptions}
       onCaptionsReset={() => {}}
       captionLimits={{ maxChars: 25, maxLines: 1 }}
       srtOptions={srtOptions}

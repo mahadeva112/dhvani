@@ -325,7 +325,11 @@ export const followDubEdits = (
       // Where it belongs on the voice holds for the line's take and the caption's start: not for new audio or a later piece.
       const placedCue = cut ? { ...kept, start: Math.max(0, start), end, text } : { ...cue, start: Math.max(0, start), end };
       if (placedCue.voice && (remap || (cut && n > 0))) delete placedCue.voice;
-      if (remap) delete (placedCue as EditedSubtitle).awaits;
+      if (remap) {
+        delete (placedCue as EditedSubtitle).awaits;
+        // A new take says its words at other times: where it was trimmed to was for the old one.
+        delete (placedCue as EditedSubtitle).placed;
+      }
       if (awaits) (placedCue as EditedSubtitle).awaits = awaits;
       placed.push({
         cue: placedCue,
@@ -445,7 +449,7 @@ export const backOnVoice = (cue: EditedSubtitle, bank: SyncBank, edits: SyncEdit
   if (!cue.voice) return null;
   const at = voiceStart(cue.voice, bank, edits);
   if (at === null) return null;
-  const { voice: _voice, ...rest } = cue;
+  const { voice: _voice, placed: _placed, ...rest } = cue;
   const round = (t: number) => Math.round(t * 1000) / 1000;
   return { ...rest, start: round(at), end: round(at + (cue.end - cue.start)) };
 };

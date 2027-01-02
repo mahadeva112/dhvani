@@ -1515,15 +1515,15 @@ type TimedCue = { start: number; end: number; endHeld?: boolean };
  * whose words can't be matched one for one (retyped, or cut by hand mid-word)
  * keeps its own times. Returns the list unchanged when nothing moved.
  */
-export const fitCaptionsToVoice = <T extends TimedCue & { text: string; voice?: unknown }>(cues: T[], words: { start: number; end: number }[]): T[] => {
+export const fitCaptionsToVoice = <T extends TimedCue & { text: string; voice?: unknown; placed?: boolean }>(cues: T[], words: { start: number; end: number }[]): T[] => {
   if (words.length === 0) return cues;
   let next: T[] | null = null;
   let from = 0;
   let before = -Infinity;
   for (let i = 0; i < cues.length; i++) {
     const cue = cues[i];
-    // Moved apart from its voice with Link off: it stays where it was put.
-    if (cue.voice) {
+    // Moved apart from its voice with Link off, or trimmed by hand: it stays where it was put.
+    if (cue.voice || cue.placed) {
       before = cue.end;
       continue;
     }

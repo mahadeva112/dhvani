@@ -1899,6 +1899,8 @@ export interface DubLineActions {
    * False when no line is under them or none can move.
    */
   shiftUnder: (spans: { from: number; to: number }[], by: number, before: (moved: number) => void) => boolean;
+  /** The dub lines `shiftUnder` would move, where they are now, and how far they would go of `by`; null when none would. */
+  linesUnder: (spans: { from: number; to: number }[]) => { spans: { start: number; end: number }[]; goes: (by: number) => number } | null;
   /** Lines or clips of the sound copied or cut last, here or in another project, for Ctrl + V. */
   hasCopied: () => boolean;
   /** Puts them at the playhead. */
@@ -3232,6 +3234,18 @@ export const SyncEditTimeline: React.FC<{
     for (const m of moving) next = replacePart(next, m, { ...m.part, start: Math.max(0, m.part.start + d) });
     return { edits: next, moved: d, blocked: Math.abs(d - delta) > 1e-6 };
   };
+
+  /** The dub lines captions at `spans` sit on, by more than a graze: linked, they move together, as in Resolve. */
+  const chunksUnder = (spans: { from: number; to: number }[]) =>
+    chunks.filter(
+      (c) =>
+        !c.original &&
+        !c.file &&
+        spans.some((s) => {
+          const overlap = Math.min(s.to, partEnd(c.part)) - Math.max(s.from, c.part.start);
+          return overlap > Math.min(0.05, (s.to - s.from) / 2);
+        })
+    );
 
   /** `change` applied to every part in `list`, one after another, so two parts of one line both change. */
   const changeAll = (base: SyncEdits, list: Chunk[], change: (part: SyncEditPart) => SyncEditPart | null) =>
@@ -6402,17 +6416,14 @@ export const SyncEditTimeline: React.FC<{
       beats: () => beats.marks,
       spans: () => chunks.filter((c) => !c.file && !c.part.muted).map((c) => ({ start: c.part.start, end: partEnd(c.part) })),
       leadDrag: startLeadDrag,
+      linesUnder: (spans) => {
+        const under = chunksUnder(spans);
+        return under.length === 0 || dubLocked
+          ? null
+          : { spans: under.map((c) => ({ start: c.part.start, end: partEnd(c.part) })), goes: (by) => (Math.abs(by) < 0.0005 ? 0 : shiftedMany(committed, under, by, false, chunks).moved) };
+      },
       shiftUnder: (spans, by, before) => {
-        // A line goes when a caption sits on it (more than a graze), as linked clips move together in Resolve.
-        const under = chunks.filter(
-          (c) =>
-            !c.original &&
-            !c.file &&
-            spans.some((s) => {
-              const overlap = Math.min(s.to, partEnd(c.part)) - Math.max(s.from, c.part.start);
-              return overlap > Math.min(0.05, (s.to - s.from) / 2);
-            })
-        );
+        const under = chunksUnder(spans);
         if (under.length === 0 || dubLocked || Math.abs(by) < 0.0005) return false;
         const result = shiftedMany(committed, under, by, false, chunks);
         if (Math.abs(result.moved) < 0.0005) return false;
