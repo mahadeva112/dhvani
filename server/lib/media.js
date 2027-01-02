@@ -14,7 +14,7 @@ export const SUPPORTED_AUDIO_EXTENSIONS = new Set([
 ]);
 
 export const SUPPORTED_VIDEO_EXTENSIONS = new Set([
-  '.mp4', '.mov', '.mkv', '.webm', '.avi', '.wmv', '.flv', '.m4v', '.mpeg', '.mpg', '.3gp', '.ts',
+  '.mp4', '.mov', '.mkv', '.webm', '.avi', '.wmv', '.flv', '.m4v', '.mpeg', '.mpg', '.3gp', '.ts', '.mxf', '.mts', '.m2ts',
 ]);
 
 export const isVideoFile = (filename = '', mimetype = '') =>

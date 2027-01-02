@@ -1,10 +1,10 @@
-import { cameraEnter, isHdrCodec, takeCamera } from './hdrRoom.ts';
-import { playFile } from './playFile.ts';
+import { camerasOver, cameraEnter, isHdrCodec, takeCamera } from './hdrRoom.ts';
+import { ownSize, playFile } from './playFile.ts';
 import { pngMaker } from './pngFrames';
 import { loadPictures, shadePictures } from './textDeco';
 import { DhvaniApiError, apiGetBlob, apiJson, apiPutBlob, apiPutBlobLines, apiPutBlobWithProgress } from './apiClient';
 import { captionFont, drawCaption, styleForCue, type CaptionCue, type CaptionStyle } from './captionStyle';
-import { DEFAULT_TRANSFORM, hasKeys, insertLayers, joinsApart, isMoved, shiftKeys, transformAt, type ClipKeys, type ClipTransform, type SaidWord, type VideoInsert, type VideoTracks, type VideoTrim } from './videoEdit';
+import { DEFAULT_TRANSFORM, hasKeys, insertLayers, joinsApart, isMoved, shiftKeys, transformAt, videoInsertEnd, type ClipKeys, type ClipTransform, type SaidWord, type VideoInsert, type VideoTracks, type VideoTrim } from './videoEdit';
 import { soundRuns, sourceAt, type V1Runs } from './v1Runs';
 import { overlayAt, overlayRun, type ExportQuality } from './videoExportPlan';
 import { codecExt, type ExportFormat } from './exportPresets';
@@ -237,7 +237,7 @@ export const exportVideoMp4 = async ({
   onProgress?: (progress: VideoExportProgress) => void;
 }): Promise<VideoExportResult> => {
   // An HDR film: each camera's log goes to HLG by its own light, and the looks work on that (services/hdrRoom.ts). A look on its lane covers the clips over V1 too.
-  const filmed = isHdrCodec(format?.codec) && !still ? looksGiven.map((l) => (l.strength > 0 ? { ...takeCamera(l), from: l } : { look: l, camera: null, from: l })) : null;
+  const filmed = isHdrCodec(format?.codec) && !still ? looksGiven.map((l) => (l.strength > 0 && l.end > trim.start && l.start < trim.end ? { ...takeCamera(l), from: l } : { look: l, camera: null, from: l })) : null;
   const looks = filmed ? filmed.map((f) => f.look) : looksGiven;
   const cameraOn = (filmed ?? []).flatMap(({ camera, from: { start, end } }) => (camera && end > trim.start && start < trim.end ? [{ camera, start: Math.max(start, trim.start), end: Math.min(end, trim.end) }] : []));
   const clipCamera = new Map<string, string>();
@@ -245,17 +245,21 @@ export const exportVideoMp4 = async ({
   const ownId = (id: string) => id.replace(/~+$/, '');
   const inserts = filmed
     ? insertsGiven?.map((clip) => {
-        if (clip.still || !clip.look?.strength) {
-          const on = !clip.still && !clip.ownColor && cameraOn.find((c) => c.start <= clip.start + 0.01 && c.end > clip.start + 0.01);
-          if (on) clipCamera.set(clip.id, on.camera);
-          return clip;
-        }
+        if (clip.still || !clip.look?.strength || clip.start >= trim.end || videoInsertEnd(clip, insertLimit ?? trim.end) <= trim.start) return clip;
         const { look, camera } = takeCamera(clip.look);
         if (!camera) return clip;
         clipCamera.set(clip.id, camera);
         return { ...clip, look };
       })
     : insertsGiven;
+  /** How a clip comes into an HDR film, on its own clock: by its own look's camera, or by the lane's for as long as it is over it. */
+  const clipEnter = (layer: { id: string; start: number; end: number; still?: unknown; ownColor?: boolean }) => {
+    if (!filmed || layer.still) return null;
+    const own = clipCamera.get(ownId(layer.id));
+    if (own) return [cameraEnter(own)];
+    const over = layer.ownColor ? [] : camerasOver(layer, cameraOn);
+    return over.length > 0 ? over.map(({ camera, ...when }) => ({ ...when, ...cameraEnter(camera) })) : null;
+  };
   const id = still ? still.job.id : (await apiJson<{ id: string }>('/video-export', { body: {}, signal, retry: false })).id;
   const base = `/video-export/${encodeURIComponent(id)}`;
   // A still's job is not this call's to drop.
@@ -452,7 +456,8 @@ export const exportVideoMp4 = async ({
             const place = framePlace(
               canvas.width,
               canvas.height,
-              v ? { width: v.videoWidth, height: v.videoHeight } : null,
+              // The crop is in the file's own pixels: what is cut from may be its light copy.
+              v ? ownSize(video, { width: v.videoWidth, height: v.videoHeight }) : null,
               corner && crop ? { left: corner.x, top: corner.y, width: crop.width, height: crop.height } : null,
               transform || transformKeys ? transformAt(transform ?? DEFAULT_TRANSFORM, transformKeys, frame.person ?? 0) : null
             );
@@ -608,7 +613,7 @@ export const exportVideoMp4 = async ({
         glitchAmount: layer.glitchAmount,
         motionBlur: layer.motionBlur,
         look: layer.look,
-        ...(clipCamera.has(ownId(layer.id)) && { enter: cameraEnter(clipCamera.get(ownId(layer.id))!) }),
+        ...(clipEnter(layer) && { enter: clipEnter(layer) }),
         person: personOf(layer.id)[0],
         slow: layer.slow,
       })),

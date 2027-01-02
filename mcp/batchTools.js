@@ -14,7 +14,7 @@ import { z } from 'zod';
  * them together): not imported, since that file logs to stdout, which here
  * belongs to the protocol.
  */
-export const MEDIA = /\.(mp3|wav|flac|m4a|aac|ogg|oga|opus|wma|aiff|aif|amr|mp4|mov|mkv|webm|avi|wmv|flv|m4v|mpeg|mpg|3gp|ts)$/i;
+export const MEDIA = /\.(mp3|wav|flac|m4a|aac|ogg|oga|opus|wma|aiff|aif|amr|mp4|mov|mkv|webm|avi|wmv|flv|m4v|mpeg|mpg|3gp|ts|mxf|mts|m2ts)$/i;
 
 const ENDED = new Set(['done', 'fail', 'skip']);
 const WAIT_STEP_MS = 3000;

@@ -1,3 +1,4 @@
+import { isVideoFile } from './videoName.ts';
 import { apiGet, apiJson, apiPutBlob } from './apiClient.ts';
 import type { SyncReport, SyncUnitReport } from './syncService';
 import { AUDIO_CLIP_PREFIX, ORIGINAL_SPEAKER, isOriginalClip, type AudioFileRecord, type AudioTrack, type SyncEdits } from './syncEditModel.ts';
@@ -331,11 +332,7 @@ export const openInResolveStudio = (body: { timeline: string; page?: ResolvePage
 export const openInResolveFree = (body: { timeline: string; page?: ResolvePage; srt?: string | null; name: string; fps: DavinciFps; folder?: string[] }) =>
   apiJson<{ project: string; page?: string | null; subtitles: 'timeline' | 'pool' | 'failed' | 'none'; saved: boolean; folder?: string; newFolder?: string }>('/davinci/open-in-free', { body });
 
-const VIDEO_EXT = /\.(mp4|mov|mkv|m4v|mxf|avi|webm|mts|m2ts|mpe?g|ts|wmv|3gp|flv)$/i;
-
-/** True for a file with a picture: a video by its type or its name. */
-export const isVideoFile = (file: { type?: string; name?: string } | null | undefined) =>
-  Boolean(file && (/^video\//i.test(file.type || '') || VIDEO_EXT.test(file.name || '')));
+export { isVideoFile };
 
 /** The name the original's copy gets in the export folder: the project's name, the file's own extension. */
 export const originalFileName = (fileStem: string, file: { name?: string; type?: string }, role: 'video' | 'original') => {

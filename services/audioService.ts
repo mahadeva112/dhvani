@@ -1,5 +1,6 @@
 
 
+import { isVideoFile } from './videoName.ts';
 import type { AudioMetadata, AudioSegment, PauseGate } from '../types';
 import { GATE_FRAME_SECONDS, gateSounds, peakLevels } from '../server/lib/silenceGate.js';
 import { computePeaks, detailPeaks, isStreamedAudio, peaksBuilder, type Peaks, type SampleSource, type StreamedAudio, type WaveAudio } from './waveform.ts';
@@ -137,7 +138,8 @@ export const analyzeAudio = async (
   options?: AudioAnalysisOptions
 ): Promise<{ segments: AudioSegment[]; buffer: AudioBuffer; metadata: AudioMetadata }> => {
   // 1. Basic type check
-  if (!file.type.startsWith('audio/') && !file.type.startsWith('video/')) {
+  // Windows knows no type for a camera's MXF: by its name then.
+  if (!file.type.startsWith('audio/') && !isVideoFile(file)) {
     throw new Error("Invalid file type. Please upload an audio (MP3, WAV, etc.) or video file.");
   }
   if (tooBigToDecodeWhole(file.size)) {

@@ -1,3 +1,4 @@
+export { isVideoFile } from './videoName';
 import { apiGet, apiGetAudio, apiGetLines, apiPutBlobLines, DhvaniApiError } from './apiClient';
 
 /**
@@ -17,9 +18,6 @@ const VIDEO_BITRATE: Record<SmallerHeight, number> = { 720: 1_400_000, 480: 750_
 
 /** The sound is copied, so it is on top of the picture; a talk's is often about this much. */
 const SOUND_BITRATE_GUESS = 128_000;
-
-export const isVideoFile = (file: { name: string; type?: string }) =>
-  (file.type || '').startsWith('video/') || /\.(mp4|mov|mkv|webm|avi|m4v)$/i.test(file.name);
 
 /** About how big a copy of a `seconds` long video at `height` comes out, never more than the file itself. */
 export const smallerBytesGuess = (seconds: number, height: SmallerHeight, fileBytes: number) =>

@@ -56,7 +56,7 @@ test('a real HDR film: an HDR video keeps its light, a white picture and caption
       for (const codec of from === 'hlg' ? ['hlg', 'pq'] : ['hlg']) {
         const id = await startJob(root);
         const dir = jobDir(id, root);
-        await ff('-f', 'lavfi', '-i', `color=black:s=640x360:r=25:d=1,format=${pix},geq=lum=${luma}:cb=${pix === 'yuv420p' ? 128 : 512}:cr=${pix === 'yuv420p' ? 128 : 512}`, ...X264, '-pix_fmt', pix, ...tags, path.join(dir, 'video.mp4'));
+        await ff('-f', 'lavfi', '-i', `color=black:s=640x360:r=25:d=1,format=${pix},geq=lum=${luma}:cb=${pix === 'yuv420p' ? 128 : 512}:cr=${pix === 'yuv420p' ? 128 : 512},setparams=${['colorspace', 'color_primaries', 'color_trc'].map((name, n) => `${name}=${tags[n * 2 + 1]}`).join(':')}`, ...X264, '-pix_fmt', pix, ...tags, path.join(dir, 'video.mp4'));
         await ff('-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=mono', '-t', '1', path.join(dir, 'dub.wav'));
         fs.copyFileSync(white, path.join(dir, 'insert_00000.media'));
         fs.copyFileSync(caption, path.join(dir, 'c_00000.png'));
@@ -77,6 +77,39 @@ test('a real HDR film: an HDR video keeps its light, a white picture and caption
         }
       }
     }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a clip under a camera look for a part of it comes in by that camera for that part, and as an ordinary picture for the rest', async (t) => {
+  const binary = await ffmpegBinary();
+  if (!binary) return t.skip('no ffmpeg');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hdr-clip-'));
+  const ff = (...args) => exec(binary, ['-hide_banner', '-loglevel', 'error', '-y', ...args], { encoding: 'buffer', maxBuffer: 1e8 });
+  const X264 = ['-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '4', '-pix_fmt', 'yuv420p', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709'];
+  const luma = async (file, at) => (await ff('-ss', String(at), '-i', file, '-frames:v', '1', '-vf', 'crop=16:16:300:200', '-f', 'rawvideo', '-pix_fmt', 'yuv420p10le', '-')).stdout.readUInt16LE(272);
+  // Tables that make every colour one grey: which of them a moment came by is read from it.
+  const table = (share) => {
+    const words = new Uint16Array(8 * 3).fill(Math.round(share * 65535));
+    return { matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1], slope: [1, 1, 1], intercept: [0, 0, 0], lut: { size: 2, data: Buffer.from(words.buffer).toString('base64'), strength: 1 } };
+  };
+  try {
+    const clip = path.join(root, 'clip.mp4');
+    await ff('-f', 'lavfi', '-i', 'color=black:s=640x360:r=25:d=3,format=yuv420p,geq=lum=126:cb=128:cr=128', ...X264, clip);
+    const made = async (insert) => {
+      const id = await startJob(root);
+      const dir = jobDir(id, root);
+      await ff('-f', 'lavfi', '-i', 'color=black:s=640x360:r=25:d=2', ...X264, path.join(dir, 'video.mp4'));
+      await ff('-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=mono', '-t', '2', path.join(dir, 'dub.wav'));
+      fs.copyFileSync(clip, path.join(dir, 'insert_00000.media'));
+      return (await renderVideoExport(id, { name: 'clip', codec: 'hlg', start: 0, end: 2, width: 640, height: 360, quality: 'high', originalDb: null, duck: false, autoDialogue: false, captions: [], inserts: [{ file: 'insert_00000.media', start: 0, end: 2, from: 0, ...insert }] }, { root, folder: path.join(root, 'out') })).path;
+    };
+    const plain = code(hlgOf(203 * ((126 - 16) / 219) ** 2.4));
+    const two = await made({ enter: [{ start: 0.5, end: 1, ...table(0.3) }, { start: 1, end: 1.5, ...table(0.6) }] });
+    for (const [at, want, what] of [[0.2, plain, 'before it'], [0.7, code(0.3), 'the first'], [1.2, code(0.6), 'the second'], [1.8, plain, 'after them']]) near(await luma(two, at), want, 6, what);
+    const all = await made({ enter: [table(0.3)] });
+    for (const at of [0.1, 1.8]) near(await luma(all, at), code(0.3), 6, 'its own camera, all of it');
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

@@ -15,6 +15,9 @@ export function kindOf(file: Pick<File, 'name' | 'type'>): MediaItem['kind'] | n
   return ext && video.includes(ext) ? 'video' : null;
 }
 
+/** The bin with `added` in it: a file that is there by now is not put there twice; a part of one is always its own. */
+export const withMedia = (bin: MediaItem[], added: MediaItem[]): MediaItem[] => [...bin, ...added.filter((a) => a.sub || !bin.some((m) => !m.sub && mediaKey(m.file) === mediaKey(a.file)))];
+
 /** A video track as it is on screen: where it is, and whether nothing is on it. */
 export interface TrackOnScreen {
   track: number;

@@ -16,7 +16,8 @@ export const readPlayable = async <T>(file: File, read: (file: Blob) => Promise<
 
 /** Why `file` was not taken, in the user's words. */
 export const cannotPlay = (file: File) => {
-  const { error } = lightCopies.of(file);
+  const { error, only, state } = lightCopies.of(file);
+  if (only && state === 'heavy') return `${file.name} was not brought in, as making its light copy was stopped. Bring it in again to go on.`;
   return error ? `${file.name} needs a light copy to be edited here, and it could not be made: ${error}` : `${file.name} cannot play here. Try an H.264 MP4 or WebM.`;
 };
 /** What is said while it is made. */

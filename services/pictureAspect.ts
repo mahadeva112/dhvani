@@ -1,3 +1,4 @@
+import { isVideoFile } from './videoName.ts';
 import type { BatchJob } from '../types';
 import { aspectOfRatio } from './agentText';
 import { pictureSize } from './followPicture';
@@ -7,7 +8,7 @@ import { getReviewVideo } from './storageService';
 export const aspectOfJob = async (job: Pick<BatchJob, 'id' | 'file' | 'videoFrame'>): Promise<number> => {
   const ratio = job.videoFrame?.ratio;
   if (/^\d+:\d+$/.test(ratio ?? '')) return aspectOfRatio(ratio);
-  const video = (await getReviewVideo(job.id).catch(() => null)) ?? (job.file?.type?.startsWith('video/') ? job.file : null);
+  const video = (await getReviewVideo(job.id).catch(() => null)) ?? (job.file && isVideoFile(job.file) ? job.file : null);
   const size = video && (await pictureSize(video));
   return size ? size.width / size.height : aspectOfRatio(ratio);
 };

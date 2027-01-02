@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { readStreams, makeSmallerVideo, storeSmallerCopy, smallerPath, startSmallerJob, watchSmallerJob, stopSmallerJob } from './smallerVideo.js';
+import { readStreams, makeSmallerVideo, storeSmallerCopy, smallerPath, startSmallerJob, watchSmallerJob, stopSmallerJob, sweepSmaller } from './smallerVideo.js';
 import { storeOriginal } from './originals.js';
 import { ffmpegAvailable, extractOriginalWav, mediaReport } from './media.js';
 
@@ -190,6 +190,22 @@ test('the upload is deleted once the copy is made, and a stopped copy leaves not
     });
     await assert.rejects(run);
     assert.deepEqual(fs.readdirSync(stopped), []);
+  } finally {
+    await fs.promises.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('starting tidies up what stopped part way, folders too, and leaves what another running Dhvani is at work on', async () => {
+  const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'dhvani-smaller-test-'));
+  try {
+    for (const name of ['111/a.in.frames', '222/b.in.frames', 'old.in.frames', 'new.in.frames']) {
+      fs.mkdirSync(path.join(dir, name), { recursive: true });
+      fs.writeFileSync(path.join(dir, name, 'f_0.exr'), 'x');
+    }
+    fs.utimesSync(path.join(dir, 'old.in.frames'), new Date(0), new Date(0));
+    assert.equal(await sweepSmaller({ dir, alive: (pid) => pid === 222 }), 2);
+    assert.deepEqual(fs.readdirSync(dir).sort(), ['222', 'new.in.frames']);
+    assert.ok(fs.existsSync(path.join(dir, '222', 'b.in.frames', 'f_0.exr')));
   } finally {
     await fs.promises.rm(dir, { recursive: true, force: true });
   }

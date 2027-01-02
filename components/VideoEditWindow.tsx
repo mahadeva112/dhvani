@@ -40,6 +40,7 @@ import { captionTune, MotionTuneCards, withCaptionTune, type MotionTune } from '
 import { presetById } from '../services/motion/play';
 import { FramePanel, FramedPicture } from './FramePanel';
 import { MediaBin, mediaWords, readMedia } from './MediaBin';
+import { kindOf, withMedia } from '../services/timelineMedia';
 import { TimelineImportWindow } from './TimelineImportWindow';
 import { TimelineName, type TimelineControls } from './TimelineName';
 import { SoundEffectsPage } from './SoundEffectsPage';
@@ -871,6 +872,10 @@ export const VideoEditWindow: React.FC<{
   /** The Media bin: files brought in to drag onto the timeline. */
   media?: MediaItem[];
   onMediaChange?: (items: MediaItem[]) => void;
+  /** Files put in the bin beside what it holds by then, also after this window closed. */
+  onAddToMedia?: (added: MediaItem[]) => void;
+  /** A word about what this window left undone as it closed. */
+  onLeft?: (text: string) => void;
   /** The export buttons, given what an export needs from here. */
   renderExport?: (info: { v1Fades: PlacedFade[]; trim: VideoTrim | null; length: number; insertLimit: number; videoSize: { width: number; height: number } | null; captions: EditedSubtitle[] }) => React.ReactNode;
   /** The Screen page's saved state (words found in the video, what replaces each). */
@@ -996,6 +1001,8 @@ export const VideoEditWindow: React.FC<{
   onMarkersChange,
   media = [],
   onMediaChange,
+  onAddToMedia,
+  onLeft,
 }) => {
   /** Every change of the clips, with a compound left with one clip made single again (pack 8). */
   const onInsertsChange: ChangeVideoInserts = useCallback(
@@ -1072,11 +1079,20 @@ export const VideoEditWindow: React.FC<{
   }, [video.url]);
   const mediaNow = useRef(media);
   mediaNow.current = media;
+  const addToMedia = (added: MediaItem[]) => (onAddToMedia ? onAddToMedia(added) : onMediaChange?.(withMedia(mediaNow.current, added)));
   /** A file put in the bin, unless it is there. */
-  const keepInBin = async (file: File) => {
+  const keepInBin = async (file: File, kind: 'video' | 'image' = 'video') => {
     if (!onMediaChange || mediaNow.current.some((m) => mediaKey(m.file) === mediaKey(file))) return;
-    const read = await readMedia(file, 'video').catch(() => null);
-    if (read && !mediaNow.current.some((m) => mediaKey(m.file) === mediaKey(file))) onMediaChange([...mediaNow.current, { id: crypto.randomUUID(), file, kind: 'video', ...read }]);
+    const read = await readMedia(file, kind).catch(() => null);
+    if (read) addToMedia([{ id: crypto.randomUUID(), file, kind, ...read }]);
+  };
+  /** This window closed while files were on their way to the timeline: they wait in the bin instead. */
+  const leftBehind = (files: File[]) => {
+    const kept = files.filter((f) => ['video', 'image'].includes(kindOf(f) ?? ''));
+    for (const file of kept) void keepInBin(file, kindOf(file) as 'video' | 'image');
+    const names = (list: File[]) => (list.length === 1 ? list[0].name : `${list.length} files`);
+    if (kept.length) onLeft?.(`${names(kept)} did not go on the timeline, as Video edit was closed first. Find ${kept.length === 1 ? 'it' : 'them'} in the Media bin.`);
+    else if (files.length) onLeft?.(`${names(files)} did not come in, as Video edit was closed first. Bring ${files.length === 1 ? 'it' : 'them'} in again.`);
   };
   /** A clip's file in the Media bin, brought into view. */
   const findInMedia = (clip: VideoInsert) => {
@@ -1097,7 +1113,7 @@ export const VideoEditWindow: React.FC<{
     const count = media.filter((m) => m.sub && mediaKey(m.file) === mediaKey(file)).length + 1;
     const read = await readMedia(file, 'video').catch(() => null);
     const item: MediaItem = { id: crypto.randomUUID(), file, kind: 'video', duration: source?.duration || read?.duration || to, thumb: source?.thumb ?? read?.thumb ?? null, width: source?.width ?? read?.width, height: source?.height ?? read?.height, sub: { from, to }, name: `${base} · part ${count}` };
-    onMediaChange([...mediaNow.current, item]);
+    addToMedia([item]);
     setEditNote(`${item.name} is in the bin.`);
   };
   const focusSource=()=>{if(clock.isPlaying)onTogglePlay();setViewer('source')}
@@ -1559,7 +1575,8 @@ export const VideoEditWindow: React.FC<{
   const refVideos = media.filter((m) => m.kind === 'video');
   const refItem = refKey ? (refVideos.find((m) => mediaKey(m.file) === refKey) ?? null) : null;
   const refFile = refItem?.file ?? null;
-  const refUrl = useMemo(() => (refFile ? URL.createObjectURL(refFile) : ''), [refFile]);
+  const { url: refCopy } = useLightCopy(refFile);
+  const refUrl = useMemo(() => (refFile ? URL.createObjectURL(playFile(refFile)) : ''), [refFile, refCopy]);
   useEffect(() => () => {
     if (refUrl) URL.revokeObjectURL(refUrl);
   }, [refUrl]);
@@ -1828,9 +1845,37 @@ export const VideoEditWindow: React.FC<{
   /** Whether a lane is in sight on the timeline (Tracks shown); filled in further down. */
   const laneSeen = useRef((_kind: LaneKind, _key: string): boolean => true);
   const swapOnV1 = useRef((_span: VideoSpan, _way: 1 | -1, _pick?: boolean): boolean => false);
+  /** Other files for clips: the timeline plays them from now on. */
+  const relinked = useRef<(pairs: { old: MediaItem; next: MediaItem }[]) => void>(() => undefined);
+  const closed = useRef(false);
+  useEffect(() => {
+    closed.current = false;
+    return () => {
+      closed.current = true;
+    };
+  }, []);
+  relinked.current = (pairs) => {
+    const byKey = new Map(pairs.map((pair) => [mediaKey(pair.old.file), pair]));
+    const byId = new Map(pairs.map(({ old, next }) => [old.id, next]));
+    let count = 0;
+    const updated = inserts.map((c) => {
+      const pair = byKey.get(mediaKey(c.file));
+      if (!pair) return c;
+      if (videoTracks?.locked?.includes(insertTrack(c))) throw new Error('Unlock all tracks using this media first.');
+      const { old, next } = pair;
+      if (old.kind === 'video' && next.duration < old.duration - 0.01) throw new Error('Shorter replacement: ' + next.file.name);
+      count++;
+      return { ...c, file: next.file, duration: c.still ? c.duration : next.duration };
+    });
+    if (count) onInsertsChange(updated, insertLimit, undefined, { linked: true });
+    onMediaChange?.(media.map((m) => byId.get(m.id) ?? m));
+    if (source && byId.has(source.id)) setSource(byId.get(source.id)!);
+    setEditNote('Relinked ' + count + ' picture clips. Existing audio stays in place.');
+  };
   const insertLane = useVideoInsertLanes(inserts, onInsertsChange, insertLimit, clock, onSeek, videoTracks, onVideoTracksChange, laneView, () => setFocus('clip'), blade, snap, clipGroup, generation, {
     fileByKey: (key) => media.find((m) => mediaKey(m.file) === key)?.file,
     keepFile: (file) => void keepInBin(file),
+    onLeft: leftBehind,
     onMatchFrame: (clip) => matchFrame(clip),
     onFindInMedia: (clip) => findInMedia(clip),
     onAdjust: (clip) => adjustment.current(clip.start, videoInsertEnd(clip, insertLimit)),
@@ -6305,26 +6350,15 @@ export const VideoEditWindow: React.FC<{
           {id === 'media' && !extra?.query && endSlideDesk && <EndSlidePanel key={endSlideDesk.project.id} desk={endSlideDesk} />}
           <MediaBin
             optimize={pool}
+            project={projectId ?? projectName ?? 'project'}
             items={media}
             onChange={(items) => onMediaChange?.(items)}
+            onAdd={addToMedia}
             onOriginal={()=>{setSource(null);setAngles(false);useDual(true)}}
-            onRelink={pairs=>{
-              const byKey=new Map(pairs.map(({old,next})=>[mediaKey(old.file),{old,next}]))
-              const byId=new Map(pairs.map(({old,next})=>[old.id,next]))
-              let count=0
-              const updated=inserts.map(c=>{
-                const pair=byKey.get(mediaKey(c.file))
-                if(!pair)return c
-                if(videoTracks?.locked?.includes(insertTrack(c)))throw new Error('Unlock all tracks using this media first.')
-                const {old,next}=pair
-                if(old.kind==='video'&&next.duration<old.duration-.01)throw new Error('Shorter replacement: '+next.file.name)
-                count++
-                return {...c,file:next.file,duration:c.still?c.duration:next.duration}
-              })
-              if(count)onInsertsChange(updated,insertLimit,undefined,{linked:true})
-              onMediaChange?.(media.map(m=>byId.get(m.id)??m))
-              if(source&&byId.has(source.id))setSource(byId.get(source.id)!)
-              setEditNote('Relinked '+count+' picture clips. Existing audio stays in place.')
+            onRelink={(pairs) => {
+              // The file may have been minutes on its way: the timeline as it is now.
+              if (closed.current) throw new Error('Video edit was closed before the file was ready. Relink it again.');
+              relinked.current(pairs);
             }}
             inserts={inserts}
             source={{ name: video.name, duration: duration || total, thumb: thumbs[Math.min(1, thumbs.length - 1)]?.src ?? null, size: videoSize }}
@@ -6392,7 +6426,7 @@ export const VideoEditWindow: React.FC<{
             onMade={(file) => {
               void readMedia(file, 'audio')
                 .catch(() => null)
-                .then((read) => onMediaChange?.([...mediaNow.current, { id: crypto.randomUUID(), file, kind: 'audio', duration: read?.duration ?? 0, thumb: null, made: 'sound' }]));
+                .then((read) => addToMedia([{ id: crypto.randomUUID(), file, kind: 'audio', duration: read?.duration ?? 0, thumb: null, made: 'sound' }]));
             }}
           />
         );

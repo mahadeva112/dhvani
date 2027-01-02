@@ -89,6 +89,8 @@ export const createLightCopies = (work: LightWork, start = { auto: true, play: t
   const madeAgain = new Set<string>();
   /** Copies made elsewhere that did not play. */
   const refused = new Set<string>();
+  /** How many wait for the copy of each. */
+  const waitedFor = new Map<string, number>();
   const listeners = new Set<() => void>();
   let queue: string[] = [];
   let now: { key: string; stop: AbortController } | null = null;
@@ -141,7 +143,8 @@ export const createLightCopies = (work: LightWork, start = { auto: true, play: t
     } catch (err) {
       if (stop.signal.aborted && putOff.has(key)) enqueue(key, false);
       else if (stop.signal.aborted) set(key, { state: 'heavy', share: 0 });
-      else if (work.never(err)) set(key, { state: 'light', share: 0 });
+      // No copy can be made of it, and none stands in for it: what the page says of the file itself is right.
+      else if (work.never(err)) set(key, { state: 'light', share: 0, only: false });
       else set(key, { state: 'failed', share: 0, error: err instanceof Error ? err.message : String(err) });
     } finally {
       putOff.delete(key);
@@ -187,8 +190,10 @@ export const createLightCopies = (work: LightWork, start = { auto: true, play: t
         all.set(key, { ...(all.get(key) ?? NONE), ...size });
         return await arrived(key, kept, facts);
       }
-      set(key, { ...size, state: 'heavy' });
-      if (auto || asked || only) enqueue(key, first || only);
+      if (!(auto || asked || only)) return set(key, { ...size, state: 'heavy' });
+      // Never heard of as one that is not made: who waits for it would take that as a no.
+      all.set(key, { ...(all.get(key) ?? NONE), ...size });
+      enqueue(key, first || only);
     } catch {
       // Not readable now: asked again the next time it is wanted.
       all.delete(key);
@@ -207,19 +212,19 @@ export const createLightCopies = (work: LightWork, start = { auto: true, play: t
   };
   /**
    * The copy of a file the page cannot show, made now when there is none;
-   * null for a file it shows itself, and for one no copy can be made of.
+   * null for a file it shows itself, and for one no copy can be made of. Once
+   * `signal` ends this it is waited for no more, and made all the same: it was
+   * asked for, and it may take minutes.
    */
   const ready = async (file: File, { signal, onShare }: { signal?: AbortSignal; onShare?: (share: number) => void } = {}): Promise<File | null> => {
     const key = lightKey(file);
     const was = all.get(key)?.state;
+    waitedFor.set(key, (waitedFor.get(key) ?? 0) + 1);
     await want(file, { first: true, asked: was === 'failed' || was === 'heavy' });
-    return new Promise((resolve, reject) => {
+    return new Promise<File | null>((resolve, reject) => {
       const look = () => {
         const light = all.get(key);
-        if (signal?.aborted) {
-          stop(file);
-          return end(() => resolve(null));
-        }
+        if (signal?.aborted) return end(() => resolve(null));
         if (light?.state === 'asking') return;
         if (!light?.only || light.state === 'light' || light.state === 'heavy') return end(() => resolve(null));
         if (light.state === 'ready') return end(() => resolve(light.copy));
@@ -234,6 +239,10 @@ export const createLightCopies = (work: LightWork, start = { auto: true, play: t
       listeners.add(look);
       signal?.addEventListener('abort', look);
       look();
+    }).finally(() => {
+      const left = (waitedFor.get(key) ?? 1) - 1;
+      if (left > 0) waitedFor.set(key, left);
+      else waitedFor.delete(key);
     });
   };
 
@@ -245,7 +254,7 @@ export const createLightCopies = (work: LightWork, start = { auto: true, play: t
     /** Its project was closed, or it was taken out of it: not worth a copy any more when it still waits for one. */
     leave: (file: File) => {
       const key = lightKey(file);
-      if (!queue.includes(key) || all.get(key)?.asked) return;
+      if (!queue.includes(key) || all.get(key)?.asked || waitedFor.has(key)) return;
       queue = queue.filter((k) => k !== key);
       all.delete(key);
       files.delete(key);

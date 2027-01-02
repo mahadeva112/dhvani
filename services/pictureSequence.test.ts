@@ -27,6 +27,16 @@ test('missing numbers are held; a day’s photographs, whose numbers jump, are l
   const singles = picturesApart([file('scan 3.tif'), file('scan 900.tif'), file('poster.tiff')]);
   assert.deepEqual(singles.sure.map((x) => [x.name, x.frames]), [['scan 3', 1], ['scan 900', 1], ['poster', 1]]);
   assert.deepEqual(singles.rest, []);
+  // A few scanned photographs are photographs too; a film's frames are not few.
+  assert.deepEqual(picturesApart(row('scan', 1, 5, 'tif', 1)).sure.map((x) => [x.name, x.frames]), [1, 2, 3, 4, 5].map((n) => [`scan${n}`, 1]));
+  assert.deepEqual(picturesApart(row('film', 1, 30, 'tif')).sure.map((x) => x.frames), [30]);
+});
+
+test('the same numbers from two folders are two videos, each in its own order', () => {
+  const [a, b] = [row('shot_', 1, 20, 'exr'), row('shot_', 1, 20, 'exr')];
+  const { sure } = picturesApart([...a, ...b]);
+  assert.deepEqual(sure.map((s) => [s.name, s.frames]), [['shot_[0001-0020]', 20], ['shot_[0001-0020]', 20]]);
+  assert.ok(sure[0].files.every((f, n) => f === a[n]) && sure[1].files.every((f, n) => f === b[n]));
 });
 
 test('packed: the list first, then every file whole', async () => {

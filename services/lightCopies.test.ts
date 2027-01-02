@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createLightCopies, type LightWork } from './lightCopies.ts';
-import { ownSize, playFile, whenStandIn, setStandIn } from './playFile.ts';
+import { ownSize, playFile, shownSize, whenStandIn, setStandIn } from './playFile.ts';
 import { factsInMoov, formatAtFault, lightSide, needsLight } from './videoFacts.ts';
 
 const video = (name: string, size = 10) => new File([new Uint8Array(size)], name, { type: 'video/mp4', lastModified: 1 });
@@ -227,7 +227,9 @@ test('a file the page cannot show is edited by its copy: made first, whatever th
   assert.equal(lights.of(a).state, 'making');
   const told: number[] = [];
   let strip = 0;
-  void whenStandIn(camera).then(() => (strip += 1));
+  whenStandIn(camera, () => (strip += 1));
+  // One that is not drawn any more hears nothing.
+  whenStandIn(camera, () => (strip += 100))();
   const ready = lights.ready(camera, { onShare: (s) => told.push(s) });
   await tick();
   await tick();
@@ -277,12 +279,55 @@ test('a copy that stands in and cannot be read is made once more, not round and 
   await tick();
   made['camera 3']();
   assert.equal((await again)?.name, 'camera 3 (light)');
-  // Given up by who asked: stopped.
+  // Who asked went away: it is made all the same, as it may have taken minutes.
   const stop = new AbortController();
-  const left = lights.ready(video('camera 4'), { signal: stop.signal });
+  const fourth = video('camera 4');
+  const left = lights.ready(fourth, { signal: stop.signal });
   await tick();
   stop.abort();
   assert.equal(await left, null);
+  assert.equal(lights.of(fourth).state, 'making');
+  made['camera 4']();
+  await tick();
+  assert.equal((playFile(fourth) as File).name, 'camera 4 (light)');
+});
+
+test('who waits for a copy is not told no while it is on its way, nor has it taken from under them', async () => {
+  const { lights, made } = cameras();
+  const [busy, fifth] = [video('camera 0'), video('camera 5')];
+  void lights.want(busy);
+  await tick();
+  // Asked for by the viewer and by an import at once.
+  void lights.want(fifth, { first: true });
+  const ready = lights.ready(fifth);
+  await tick();
+  assert.equal(lights.of(fifth).state, 'waiting');
+  lights.leave(fifth);
+  assert.equal(lights.of(fifth).state, 'waiting', 'another project closed: this one still waits');
+  made['camera 0']();
+  await tick();
+  made['camera 5']();
+  assert.equal((await ready)?.name, 'camera 5 (light)');
+});
+
+test('a file with no picture is said to have none, not to be on its way for ever', async () => {
+  const { lights, made } = cameras();
+  const sound = video('camera 6');
+  const ready = lights.ready(sound);
+  await tick();
+  made['camera 6']('never');
+  assert.equal(await ready, null);
+  assert.deepEqual([lights.of(sound).state, lights.of(sound).only], ['light', false]);
+});
+
+test('a picture is as large as its file, in the shape it is seen in', () => {
+  assert.deepEqual(shownSize({ width: 3840, height: 2160 }, { width: 1280, height: 720 }), { width: 3840, height: 2160 });
+  assert.deepEqual(shownSize({ width: 1920, height: 1080 }, { width: 720, height: 1280 }), { width: 1080, height: 1920 }, 'filmed upright');
+  assert.deepEqual(shownSize({ width: 1440, height: 1080 }, { width: 1280, height: 720 }), { width: 1920, height: 1080 }, 'wide pixels');
+  assert.deepEqual(shownSize({ width: 1440, height: 1080 }, { width: 720, height: 1280 }), { width: 1080, height: 1920 }, 'both');
+  assert.deepEqual(shownSize({ width: 720, height: 480 }, { width: 720, height: 540 }), { width: 720, height: 540 }, 'narrow ones');
+  // A copy's sides are even: a hair off is the same shape.
+  assert.deepEqual(shownSize({ width: 1998, height: 1080 }, { width: 1332, height: 720 }), { width: 1998, height: 1080 });
 });
 
 test('only a format is a reason to edit by a copy, not any failure', () => {

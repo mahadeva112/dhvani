@@ -6,7 +6,7 @@ import path from 'node:path';
 import { execFile, execFileSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { ffmpegBinary } from './media.js';
-import { buildExportArgs, cutFxFilters, cutFxSettings, keptParts, joinKept, graphInFile, exportAudioArgs, exportCodec, exportFps, EXPORT_CODECS, clipPictureSize, concatList, cropFilter, duckRatio, pathExpr, dropJob, exportEncoderArgs, freeName, insertPlan, insertSettings, isPictureFile, jobDir, jobFile, lookFilter, lookSettings, mainMoveFilters, startJob, v1FadeFilters, v1FadeSettings, videoBitrate } from './videoExport.js';
+import { buildExportArgs, cutFxFilters, cutFxSettings, keptParts, joinKept, graphInFile, exportAudioArgs, exportCodec, exportFps, EXPORT_CODECS, clipPictureSize, concatList, cropFilter, duckRatio, pathExpr, dropJob, exportEncoderArgs, freeName, insertPlan, insertSettings, isPictureFile, jobDir, jobFile, lookFilter, lookSettings, mainMoveFilters, renderVideoExport, startJob, v1FadeFilters, v1FadeSettings, videoBitrate } from './videoExport.js';
 import { clipLook, layerPlacement } from './clipPlacement.js';
 
 const X264 = { name: 'libx264', label: 'Processor', pix: 'yuv420p', args: (rate) => ['-b:v', rate] };
@@ -175,7 +175,7 @@ test('buildExportArgs cuts the window before sizing the picture', () => {
 test('an old clip (no settings) is fitted inside the frame and centred, with nothing else done to it', () => {
   const plan = insertPlan({ file: 'i.media', start: 1, end: 4, from: 3, width: 1080, height: 1920 }, { start: 0, end: 10, frame: { width: 1280, height: 720 } });
   assert.equal(plan.seek, 3);
-  assert.deepEqual(plan.filters, ['setpts=PTS-STARTPTS', 'tpad=stop_mode=clone:stop_duration=3.000', 'trim=duration=3.000', 'scale=405:720:flags=lanczos', 'setsar=1', 'format=rgba', "setpts='round(PTS-STARTPTS+1.000/TB)'"]);
+  assert.deepEqual(plan.filters, ['setpts=PTS-STARTPTS', 'tpad=stop_mode=clone:stop_duration=3.000', 'trim=duration=3.000', 'scale=405:720:flags=lanczos', 'setsar=1', 'format=rgba', "settb=1/1000000,setpts='PTS-STARTPTS+0.99800/TB'"]);
   assert.equal(plan.overlay, "overlay=x=640-w/2:y=360-h/2:format=auto:enable='gte(t,1.000)*lt(t,4.000)'");
 });
 
@@ -195,7 +195,7 @@ test('a clip with every setting: speed, crop, zoom, turn, opacity and fades, pla
     'colorchannelmixer=aa=0.8',
     'fade=t=in:st=0:d=0.500:alpha=1',
     'fade=t=out:st=3.000:d=1.000:alpha=1',
-    "setpts='round(PTS-STARTPTS+3.000/TB)'",
+    "settb=1/1000000,setpts='PTS-STARTPTS+2.99800/TB'",
   ]);
   // The kept part's middle: 1440 − 21.6·sin 10°, 810 + 21.6·cos 10°.
   assert.equal(plan.overlay, "overlay=x=1436.25-w/2:y=831.27-h/2:format=auto:enable='gte(t,3.000)*lt(t,7.000)'");
@@ -257,6 +257,12 @@ test('clipPictureSize swaps width and height for a video turned sideways', () =>
   const plain = 'Duration: 00:00:10.00, start: 0\n  Stream #0:0[0x1](und): Video: h264 (High), yuv420p, 1920x1080, 30 fps\n';
   assert.deepEqual(clipPictureSize(plain), { width: 1920, height: 1080, duration: 10 });
   assert.deepEqual(clipPictureSize(`${plain}      Side data:\n        displaymatrix: rotation of -90.00 degrees\n`), { width: 1080, height: 1920, duration: 10 });
+  // Wide pixels (HDV, XDCAM) and narrow ones (DV): as large as they are shown.
+  const sar = (size, said) => clipPictureSize(plain.replace('1920x1080', `${size} ${said}`));
+  assert.deepEqual(sar('1440x1080', '[SAR 4:3 DAR 16:9]'), { width: 1920, height: 1080, square: true, duration: 10 });
+  assert.deepEqual(sar('720x480', '[SAR 8:9 DAR 4:3]'), { width: 720, height: 540, square: true, duration: 10 });
+  assert.deepEqual(sar('1920x1080', '[SAR 1:1 DAR 16:9]'), { width: 1920, height: 1080, duration: 10 });
+  assert.deepEqual(sar('1440x1080', '[SAR 1:1 DAR 4:3], SAR 4:3 DAR 16:9'), { width: 1920, height: 1080, square: true, duration: 10 }, 'the container goes before the picture');
 });
 
 test("the server's clip placement is the page's own (services/videoEdit.ts)", async () => {
@@ -704,4 +710,47 @@ test('real ffmpeg: a film look on a clip the page drew on, whose picture came ba
   assert.doesNotMatch(chain, /scale=4032:3024/);
   const { stderr } = await promisify(execFile)(binary, ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=gray:s=3840x5760:r=30:d=0.07', '-vf', chain, '-frames:v', '1', '-f', 'null', '-']);
   assert.equal(stderr, '');
+});
+
+test('wide pixels and an upright picture come out in the shape they are shown in, as V1 and as a clip', async (t) => {
+  const binary = await ffmpegBinary();
+  if (!binary) return t.skip('no ffmpeg');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'shape-'));
+  const run = promisify(execFile);
+  const ff = (...args) => run(binary, ['-hide_banner', '-loglevel', 'error', '-y', ...args], { encoding: 'buffer', maxBuffer: 1e8 });
+  // The left half white, the right half black, by how it is shown.
+  const half = (w, h) => `color=black:s=${w}x${h}:r=25:d=1,drawbox=x=0:y=0:w=${w / 2}:h=${h}:c=white:t=fill`;
+  const light = async (file, x, y) => (await ff('-ss', '0.4', '-i', file, '-frames:v', '1', '-vf', `crop=8:8:${x}:${y}`, '-f', 'rawvideo', '-pix_fmt', 'gray', '-')).stdout[20];
+  try {
+    const wide = path.join(root, 'wide.mpg');
+    await ff('-f', 'lavfi', '-i', `${half(480, 360)},setsar=4/3`, '-c:v', 'mpeg2video', '-b:v', '4M', wide);
+    const plain = path.join(root, 'plain.mp4');
+    await ff('-f', 'lavfi', '-i', 'color=gray:s=640x360:r=25:d=1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', plain);
+    const render = async (video, request, insert) => {
+      const id = await startJob(root);
+      const dir = jobDir(id, root);
+      fs.copyFileSync(video, path.join(dir, 'video.mp4'));
+      await ff('-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=mono', '-t', '1', path.join(dir, 'dub.wav'));
+      if (insert) fs.copyFileSync(insert, path.join(dir, 'insert_00000.media'));
+      return (await renderVideoExport(id, { name: 'shape', codec: 'h264', start: 0, end: 1, quality: 'high', originalDb: null, duck: false, autoDialogue: false, captions: [], ...request }, { root, folder: path.join(root, 'out') })).path;
+    };
+    const v1 = await render(wide, { width: 640, height: 360 });
+    assert.deepEqual([await light(v1, 300, 100), await light(v1, 332, 100)].map((v) => v > 128), [true, false], 'V1 whole');
+    // The right part of it, in the pixels it is shown in.
+    const framed = await render(wide, { width: 320, height: 360, crop: { width: 320, height: 360, path: [{ t: 0, x: 300, y: 0 }] } });
+    assert.deepEqual([await light(framed, 4, 100), await light(framed, 40, 100)].map((v) => v > 128), [true, false], 'V1 in a frame');
+    const clip = await render(plain, { width: 640, height: 360, inserts: [{ file: 'insert_00000.media', start: 0, end: 1, from: 0 }] }, wide);
+    assert.deepEqual([await light(clip, 4, 100), await light(clip, 300, 100), await light(clip, 332, 100), await light(clip, 628, 100)].map((v) => (v > 200 ? 'white' : v < 50 ? 'black' : 'grey')), ['white', 'white', 'black', 'black'], 'a clip fills the frame as it is shown');
+    // Filmed upright: its picture lies on its side in the file.
+    const side = path.join(root, 'side.mp4');
+    await ff('-f', 'lavfi', '-i', `color=black:s=640x360:r=25:d=1,drawbox=x=0:y=0:w=320:h=360:c=white:t=fill`, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', side);
+    const upright = path.join(root, 'upright.mp4');
+    await ff('-display_rotation', '-90', '-i', side, '-c', 'copy', upright);
+    const tall = await render(upright, { width: 360, height: 640 });
+    assert.deepEqual([await light(tall, 180, 290), await light(tall, 180, 342)].map((v) => v > 128), [true, false], 'upright');
+    const part = await render(upright, { width: 360, height: 450, crop: { width: 360, height: 450, path: [{ t: 0, x: 0, y: 100 }] } });
+    assert.deepEqual([await light(part, 180, 200), await light(part, 180, 236)].map((v) => v > 128), [true, false], 'upright, in a frame taller than the file is stored');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });

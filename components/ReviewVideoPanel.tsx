@@ -7,6 +7,7 @@ import { useLiveFrame } from './useLiveTime';
 import { clockStalled, createFollowState, followClock, seekLanded, onFrame } from '../services/videoFollow';
 import { deleteReviewVideo, getKeptCopy, getReviewVideo, saveReviewVideo } from '../services/storageService';
 import { reportError } from '../services/errorPopup';
+import { shownSize } from '../services/playFile';
 import { isVideoFile } from '../services/davinciExport';
 import { noteVideo, noteVideoNotRead, videoErrorText } from '../services/videoWatch';
 import { notTooOften, revive } from '../services/mediaRevive';
@@ -210,7 +211,7 @@ export const V1RunsContext = createContext<V1Runs | null>(null);
 const READY_AHEAD = 4;
 
 /** Why the picture is not there, in its place. `again`: the file is at fault, so opening it again can help. */
-type NotShown = { text: string; hint: string; again?: boolean };
+type NotShown = { text: string; hint: string; again?: boolean; /** Its light copy can be asked for. */ make?: boolean };
 const OTHER_FORMAT = 'Export it as an H.264 .mp4 or a .webm and choose Replace.';
 const NO_PICTURE: NotShown = { text: 'This file has no picture to show.', hint: OTHER_FORMAT };
 const DAMAGED: NotShown = { text: "The video couldn't be decoded here.", hint: 'A part of the file is damaged. Move the playhead and try again, or choose Replace.', again: true };
@@ -328,7 +329,7 @@ export const ReviewPicture: React.FC<
     setUsing({ of: video.url, url: best });
   }, [video.url, best, isPlaying, behind]);
   /** The picture's size as the file has it: its copy is smaller, to the nearest even line. */
-  const sizeOf = (v: HTMLVideoElement) => ((url !== video.url || light.only) && light.width ? { width: light.width, height: light.height } : { width: v.videoWidth, height: v.videoHeight });
+  const sizeOf = (v: HTMLVideoElement) => ((url !== video.url || light.only) && light.width && v.videoWidth ? shownSize(light, { width: v.videoWidth, height: v.videoHeight }) : { width: v.videoWidth, height: v.videoHeight });
 
   /** Its format may be one only a light copy can show: looked at now, not when the copies' turn comes. */
   const askForCopy = () => {
@@ -481,11 +482,13 @@ export const ReviewPicture: React.FC<
 
   // Until the file says its shape (or when it has none), the box fills the room.
   const fitted = size && !error;
-  const making = light.only && !light.url && light.state !== 'failed';
+  const making = light.only && (light.state === 'waiting' || light.state === 'making');
   const trouble: NotShown | null = making
     ? { text: `Making a light copy to show it with · ${Math.round(light.share * 100)}%`, hint: 'This format cannot be shown here itself. The MP4 is made from the file as it is.' }
     : light.only && light.state === 'failed'
-      ? { text: 'A light copy to show it with could not be made.', hint: light.error ?? '' }
+      ? { text: 'A light copy to show it with could not be made.', hint: light.error ?? '', make: true }
+      : light.only && light.state === 'heavy'
+        ? { text: 'It can be shown here with a light copy only.', hint: 'Making one was stopped. The MP4 is made from the file as it is.', make: true }
       : error && light.state === 'asking'
         ? null
         : error;
@@ -560,16 +563,17 @@ export const ReviewPicture: React.FC<
           {!making && <AlertTriangle className="w-6 h-6 text-amber-400" aria-hidden="true" />}
           <p className="text-[13px] text-slate-200">{trouble.text}</p>
           <p className="text-[11.5px] text-slate-500">{trouble.hint}</p>
-          {trouble.again && (
+          {(trouble.again || trouble.make) && (
             <button
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                opening.again();
+                if (trouble.make && video.file) void lightCopies.want(video.file, { asked: true, first: true });
+                else opening.again();
               }}
               className="mt-1 h-8 px-3 shrink-0 whitespace-nowrap rounded-lg border border-slate-700 text-[12px] font-medium text-slate-200 hover:bg-slate-800 cursor-default"
             >
-              Try again
+              {trouble.make && light.state === 'heavy' ? 'Make the copy' : 'Try again'}
             </button>
           )}
         </div>

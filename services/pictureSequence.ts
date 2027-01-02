@@ -8,6 +8,7 @@ import { apiGetAudio, apiPutBlobLines, DhvaniApiError } from './apiClient.ts';
 
 /** A film's own kinds: many of them are always a video, as nobody has photographs in them. */
 const FILM = /\.(exr|dpx|tiff?)$/i;
+const SCAN = /\.tiff?$/i;
 const PHOTO = /\.(png|jpe?g|bmp|webp)$/i;
 /** Fewer numbered photographs than this are photographs. */
 const LEAST = 12;
@@ -36,7 +37,10 @@ export const picturesApart = (files: File[]): Apart => {
     if (!film && !PHOTO.test(file.name)) continue;
     const m = /^(.*?)(\d{1,9})(\.[^.]+)$/.exec(file.name);
     // One with no number is by itself.
-    const key = m ? `${m[1]}|${m[3].toLowerCase()}` : `${file.name}|`;
+    const name = m ? `${m[1]}|${m[3].toLowerCase()}` : `${file.name}|`;
+    // The same number again is another folder's: each folder is one of its own.
+    let key = `0|${name}`;
+    for (let n = 1; groups.get(key)?.some((x) => x.n === (m ? Number(m[2]) : 0)); n++) key = `${n}|${name}`;
     groups.set(key, [...(groups.get(key) ?? []), { n: m ? Number(m[2]) : 0, digits: m?.[2] ?? '', file }]);
   }
   const out: Apart = { sure: [], ask: [], rest: [] };
@@ -45,16 +49,18 @@ export const picturesApart = (files: File[]): Apart => {
     const list = [...all].sort((a, b) => a.n - b.n);
     const film = FILM.test(list[0].file.name);
     const span = list[list.length - 1].n - list[0].n + 1;
+    // A handful of TIFFs are scanned photographs.
+    const scans = SCAN.test(list[0].file.name) && list.length < LEAST;
     // Photographs of a day have numbers that jump, or are times; a render's go one by one, with few missing.
     if (!film && (list.length < LEAST || span > list.length * 1.2)) continue;
     // Far apart, they are single pictures with a number in their name.
-    if (film && list.length > 1 && span > list.length * 20) {
+    if (film && list.length > 1 && (scans || span > list.length * 20)) {
       for (const one of list) out.sure.push({ name: one.file.name.replace(/\.[^.]+$/, ''), files: [one.file], stays: [1], frames: 1 });
       list.forEach((x) => taken.add(x.file));
       continue;
     }
     const stays = list.map((x, i) => (i + 1 < list.length ? Math.max(1, list[i + 1].n - x.n) : 1));
-    const prefix = key.slice(0, key.lastIndexOf('|'));
+    const prefix = key.slice(key.indexOf('|') + 1, key.lastIndexOf('|'));
     const name = list.length === 1 ? list[0].file.name.replace(/\.[^.]+$/, '') : `${prefix}[${list[0].digits}-${list[list.length - 1].digits}]`;
     (film ? out.sure : out.ask).push({ name, files: list.map((x) => x.file), stays, frames: stays.reduce((a, b) => a + b, 0) });
     list.forEach((x) => taken.add(x.file));

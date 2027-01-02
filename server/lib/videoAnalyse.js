@@ -6,7 +6,7 @@ import { cancelledError } from './http.js';
 import { ffmpegBinary, mediaReport } from './media.js';
 import { pictureFormat } from './arrangeVideo.js';
 import { matrixOf } from './colourMatrix.js';
-import { readStreams, runWithProgress, workingEncoders } from './smallerVideo.js';
+import { readStreams, runWithProgress, shownPicture, workingEncoders } from './smallerVideo.js';
 
 /*
  * Video edit's auto tools on the server: where the shots change in a video
@@ -159,14 +159,14 @@ export const proxyArgs = (input, output, { side, rate, encoder, colour = [], unt
 ];
 
 /** The same for a picture with clear parts, as a WebM that keeps them; without its sound, which such a picture hardly ever has. */
-export const clearProxyArgs = (input, output, { side, rate }) => [
+export const clearProxyArgs = (input, output, { side, rate, matrix = null }) => [
   '-hide_banner', '-loglevel', 'error', '-nostats', '-progress', 'pipe:1',
   '-copyts', '-i', input,
   '-map', '0:V:0', '-an', '-sn', '-dn',
-  '-vf', `scale=w='if(gt(iw,ih),-2,${side})':h='if(gt(iw,ih),${side},-2)',format=yuva420p`,
+  '-vf', `scale=w='if(gt(iw,ih),-2,${side})':h='if(gt(iw,ih),${side},-2)'${matrix ? `:in_color_matrix=${matrix}` : ''}:out_color_matrix=bt709:out_range=tv,format=yuva420p,setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709`,
   '-fps_mode', 'passthrough',
   '-c:v', 'libvpx-vp9', '-auto-alt-ref', '0', '-b:v', String(rate), '-deadline', 'realtime', '-cpu-used', '7', '-row-mt', '1',
-  '-g', '6',
+  '-g', '6', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709',
   '-f', 'webm', '-y', output,
 ];
 
@@ -190,11 +190,12 @@ export const makeProxyVideo = async (input, output, { side = 720, quiet = false,
   const share = lines / Math.min(streams.width, streams.height);
   const fps = Number(/, ([\d.]+) fps/.exec(report)?.[1]) || 25;
   const rate = lightRate(streams.width * share, streams.height * share, fps);
-  const source = { width: streams.width, height: streams.height };
+  const { width, height } = shownPicture(report, streams);
+  const source = { width, height };
   if (clear) {
     onEncoder?.('Processor');
     onProgress?.(0);
-    await runWithProgress(binary, clearProxyArgs(input, output, { side: lines, rate }), { signal, quiet, onTime: (seconds) => streams.duration > 0 && onProgress?.(Math.min(0.999, seconds / streams.duration)) });
+    await runWithProgress(binary, clearProxyArgs(input, output, { side: lines, rate, matrix: /Video:[^\n]*\byuv/.test(report) ? matrixOf(report, streams.height) : null }), { signal, quiet, onTime: (seconds) => streams.duration > 0 && onProgress?.(Math.min(0.999, seconds / streams.duration)) });
     onProgress?.(1);
     return { encoder: 'Processor', side: lines, sound: false, clear: true, duration: streams.duration, source };
   }

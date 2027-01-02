@@ -31,7 +31,8 @@ const once = (el: HTMLElement, event: string, ms = 4000) =>
  * clip cut from it. Files are read one after another, so adding many videos
  * never starts many decoders at once.
  */
-const store = new WeakMap<File, { value: FileThumbs; subs: Set<(value: FileThumbs) => void> }>();
+/** `copied`: taken from the light copy of a file the page cannot show. */
+const store = new WeakMap<File, { value: FileThumbs; subs: Set<(value: FileThumbs) => void>; copied: boolean }>();
 let queue: Promise<void> = Promise.resolve();
 
 const takeStills = async (file: File, publish: (value: FileThumbs) => void) => {
@@ -71,27 +72,33 @@ const takeStills = async (file: File, publish: (value: FileThumbs) => void) => {
 const useFileThumbs = (file: File): FileThumbs => {
   const [value, setValue] = useState<FileThumbs>(() => store.get(file)?.value ?? EMPTY);
   useEffect(() => {
-    let entry = store.get(file);
-    if (!entry) {
-      const made = { value: EMPTY, subs: new Set<(value: FileThumbs) => void>() };
-      entry = made;
-      store.set(file, made);
-      const take = () => {
-        queue = queue.then(() =>
-          takeStills(file, (next) => {
-            made.value = next;
-            made.subs.forEach((sub) => sub(next));
-          })
-        );
-      };
+    const known = store.get(file);
+    const entry = known ?? { value: EMPTY, subs: new Set<(value: FileThumbs) => void>(), copied: playFile(file) !== file };
+    const take = () => {
+      queue = queue.then(() =>
+        takeStills(file, (next) => {
+          entry.value = next;
+          entry.subs.forEach((sub) => sub(next));
+        })
+      );
+    };
+    if (!known) {
+      store.set(file, entry);
       take();
-      // One the page cannot show: from its light copy, once that is there.
-      if (playFile(file) === file) void whenStandIn(file).then(take);
     }
+    // One the page cannot show: from its light copy, once that is there.
+    const off = entry.copied
+      ? undefined
+      : whenStandIn(file, () => {
+          if (entry.copied) return;
+          entry.copied = true;
+          take();
+        });
     const subs = entry.subs;
     subs.add(setValue);
     setValue(entry.value);
     return () => {
+      off?.();
       subs.delete(setValue);
     };
   }, [file]);

@@ -5,6 +5,16 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.7.24',
+    changes: [
+      'Camera files come straight in: ProRes, DNxHR, MXF and see-through ProRes 4444. Dhvani makes a light copy to edit with, and the MP4 is made from your own file at its full size.',
+      'An MP4 with a green screen or an oval mask is made several times quicker, with the same picture.',
+      'Export › Format has two HDR films: HLG for phones and YouTube, and HDR10 for televisions. A video filmed in HDR or in a camera’s log keeps its light, and your texts and captions are as bright as paper.',
+      'Color › Camera has nine more logs, Apple Log, DJI D-Log and Blackmagic Film among them. In a 10-bit film most clips over V1 keep their 10 bits.',
+      'Numbered pictures (a render’s PNGs, EXR, DPX or TIFF frames) dropped in Media become one video. J plays backwards without stutter, and a clip always stands on its very frame.',
+    ],
+  },
+  {
     version: '1.7.22',
     changes: [
       'AI apps such as Claude can finish a reel without clicking in the window: captions cut into phrases that mean something, each timed on the dub, in your words exactly.',

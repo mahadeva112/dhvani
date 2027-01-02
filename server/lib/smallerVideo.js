@@ -20,7 +20,9 @@ import { ffmpegBinary, mediaReport } from './media.js';
  * are. The user's own file is only ever read.
  */
 
-const DIR = path.join(os.tmpdir(), 'dhvani-smaller');
+const ROOT = path.join(os.tmpdir(), 'dhvani-smaller');
+/** Each running Dhvani has its own: another one starting tidies up, and took the files one was at work on. */
+const DIR = path.join(ROOT, String(process.pid));
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /** The heights a copy can be made at. */
@@ -47,6 +49,20 @@ export const readStreams = (report = '') => {
     audioCodec: audio?.[1] || null,
     duration: duration ? Number(duration[1]) * 3600 + Number(duration[2]) * 60 + Number(duration[3]) : null,
   };
+};
+
+/** How large a picture is shown, from its file's `-i` report: wide pixels counted, and one filmed upright the right way up. `square`: its pixels are not, and are to be made so. */
+export const shownPicture = (report, { width, height }) => {
+  // What the container says of them comes last on its line, and goes before what the picture says itself.
+  const [, across, down] = [...(/Stream #[^\n]*Video:[^\n]*/.exec(report)?.[0] ?? '').matchAll(/SAR (\d+):(\d+)/g)].at(-1) ?? [];
+  const told = Number(across) > 0 && Number(down) > 0 ? across / down : 1;
+  // A hair from square is square.
+  const wide = Math.abs(told - 1) < 0.01 ? 1 : told;
+  const even = (v) => Math.round(v / 2) * 2;
+  const size = wide === 1 ? [width, height] : wide > 1 ? [even(width * wide), height] : [width, even(height / wide)];
+  const turn = /rotation of (-?\d+(?:\.\d+)?) degrees/.exec(report) ?? /\brotate\s*:\s*(-?\d+(?:\.\d+)?)/.exec(report);
+  const [w, h] = turn && Math.abs(Math.round(Number(turn[1]))) % 180 === 90 ? size.reverse() : size;
+  return { width: w, height: h, ...(wide !== 1 && { square: true }) };
 };
 
 /**
@@ -335,16 +351,31 @@ export const stopSmallerJob = (id) => {
   return true;
 };
 
-/** Deletes what a server that stopped part way left behind (uploads and unfetched copies). */
-export const sweepSmaller = async ({ dir = DIR } = {}) => {
-  let names = [];
+const running = (pid) => {
   try {
-    names = await fs.promises.readdir(dir);
-  } catch {
-    return 0;
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err.code === 'EPERM';
   }
-  for (const name of names) await fs.promises.rm(path.join(dir, name), { force: true }).catch(() => {});
-  return names.length;
+};
+/** Deletes what a server that stopped part way left behind (uploads, unpacked pictures and unfetched copies); never what another one that runs is at work on. */
+export const sweepSmaller = async ({ dir = ROOT, alive = running } = {}) => {
+  const names = await fs.promises.readdir(dir).catch(() => []);
+  let swept = 0;
+  for (const name of names) {
+    const file = path.join(dir, name);
+    if (/^\d+$/.test(name)) {
+      if (alive(Number(name))) continue;
+    } else {
+      // By a Dhvani from before each had its own folder, which may be running.
+      const stat = await fs.promises.stat(file).catch(() => null);
+      if (!stat || Date.now() - stat.mtimeMs < 24 * 3600_000) continue;
+    }
+    await fs.promises.rm(file, { recursive: true, force: true }).catch(() => {});
+    swept += 1;
+  }
+  return swept;
 };
 
 /** How long a finished copy waits to be fetched before it is deleted. */

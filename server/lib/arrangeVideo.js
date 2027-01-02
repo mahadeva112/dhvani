@@ -95,7 +95,9 @@ export const arrangeArgs = (video, pieces, { fps, width, height, hasAudio, pix =
     }
     joined.push(`[v${n}][a${n}]`);
   });
-  filters.push(`${joined.join('')}concat=n=${pieces.length}:v=1:a=1[v][a]`);
+  // A newer ffmpeg writes what the frames say, not what it is told; and a black first piece says nothing.
+  const says = [['-colorspace', 'colorspace'], ['-color_primaries', 'color_primaries'], ['-color_trc', 'color_trc']].flatMap(([flag, name]) => (colour.includes(flag) ? [`${name}=${colour[colour.indexOf(flag) + 1]}`] : []));
+  filters.push(`${joined.join('')}concat=n=${pieces.length}:v=1:a=1[vc][a]`, `[vc]${says.length ? `setparams=${says.join(':')}` : 'null'}[v]`);
   args.push('-filter_complex', filters.join(';'), '-map', '[v]', '-map', '[a]', ...encoder, ...colour, '-c:a', 'pcm_s24le', '-y', output);
   return args;
 };

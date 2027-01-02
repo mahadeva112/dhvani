@@ -53,6 +53,12 @@ test('numbered pictures become one video: every frame in its place, clear parts 
     t.diagnostic(`grey light in EXR is shown at ${r}`);
     assert.ok(Math.abs(r - 118) <= 4, `${r}`);
     assert.equal(fs.readFileSync(file('one.mp4')).subarray(1, 4).toString(), 'PNG');
+    // Half clear, its light is held half as bright: shown, white is white, not grey, and mid-grey as bright as before.
+    await ff('-f', 'lavfi', '-i', "color=black@0:s=32x32,format=gbrapf32le,geq=r='if(lt(X,16),0.5,0.09)':g='if(lt(X,16),0.5,0.09)':b='if(lt(X,16),0.5,0.09)':a=0.5", '-frames:v', '1', file('glass.exr'));
+    fs.writeFileSync(file('glass'), pack('exr', [file('glass.exr')]));
+    await makeSequence(file('glass'), file('glass.png'), { fps: 25 });
+    const glass = (await ff('-i', file('glass.png'), '-f', 'rawvideo', '-pix_fmt', 'rgba', '-')).stdout;
+    assert.ok(glass[4 * 4] >= 253 && Math.abs(glass[4 * 4 + 3] - 128) <= 1 && Math.abs(glass[4 * 24] - 118) <= 3, `${[...glass.subarray(16, 20), ...glass.subarray(96, 100)]}`);
     // A body cut short is told apart.
     fs.writeFileSync(file('short'), pack('png', [file('p0.png')]).subarray(0, -5));
     await assert.rejects(readPacked(file('short')), /did not arrive whole/);

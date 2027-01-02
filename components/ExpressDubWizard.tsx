@@ -171,6 +171,7 @@ import { useLightCopiesOf } from './useLightCopy';
 import { Select, languageOptions } from './Select';
 import { getReviewVideo } from '../services/storageService';
 import { isVideoFile } from '../services/smallerVideo';
+import type { MediaItem } from '../services/videoEdit';
 import { ReviewVideoFloat, reserveReviewWindow } from './ReviewVideoFloat';
 import { ReviewVideoDock, type ReviewDockLine } from './review/ReviewVideoDock';
 import { useLiveTime } from './useLiveTime';
@@ -855,6 +856,8 @@ interface ExpressDubWizardProps {
   onDownloadSrt: () => void;
   /** Saves the script; `lines` replaces the cues when the script follows the synced dub. */
   onDownloadScript?: (format?: TargetScriptFormat, lines?: AudioSegment[]) => void;
+  /** Files for a project's Media bin, added to what it holds by then: they may take minutes to come (services/binWork.ts). */
+  onAddToMedia?: (id: string, added: MediaItem[]) => void;
   /** Saves the project's subtitle edits and Edit timing markers. */
   onUpdateJobFields?: (patch: Partial<Pick<BatchJob, 'subtitleEdits' | 'syncMarkers' | 'syncTakeChoices' | 'syncTrackHeights' | 'syncSnapOff' | 'syncAudioTracks' | 'syncLockedLanes' | 'captionLinkOff' | 'voiceWords' | 'leadIn' | 'captionStyle' | 'captionCues' | 'videoTrim' | 'videoMix' | 'videoTexts' | 'screenText' | 'videoGenerations' | 'videoStory' | 'videoFrame' | 'videoLooks' | 'videoCutFx' | 'videoTransform' | 'videoTracks' | 'videoMedia' | 'cast' | 'dubPart' | 'translationDoubts' | 'scriptCheck' | 'threeStepRun'>>) => void;
   isCompact?: boolean;
@@ -1072,6 +1075,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   onDownloadSrt,
   onDownloadScript,
   onUpdateJobFields: updateJobFields,
+  onAddToMedia,
   isCompact = true,
   customPrompt,
   promptPresetId,
@@ -7984,6 +7988,13 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               onMarkersChange={onUpdateJobFields && ((markers) => onUpdateJobFields({ syncMarkers: markers.length > 0 ? markers : null }))}
               onMainTransformChange={(t, keys) => onUpdateJobFields?.({ videoTransform: isMoved(t) || keys || t.fx?.length || t.fades?.length || t.hdr || t.rendered?.length ? { ...t, ...(keys && { keys }) } : null })}
               media={activeJob.videoMedia ?? []}
+              onAddToMedia={onAddToMedia && ((added) => onAddToMedia(activeJob.id, added))}
+              onLeft={(text) => {
+                if (toastTimer.current) clearTimeout(toastTimer.current);
+                setToastUndo(null);
+                setExportSuccessMessage(text);
+                toastTimer.current = setTimeout(() => setExportSuccessMessage(null), 12000);
+              }}
               onMediaChange={(items) => onUpdateJobFields?.({ videoMedia: items.length > 0 ? items : null })}
               saveState={!syncEditStatus || syncEditStatus.state === 'ready' ? 'saved' : syncEditStatus.state === 'error' ? 'error' : 'saving'}
               saveMessage={syncEditStatus?.message}
@@ -7995,7 +8006,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                 if (!reviewVideo.video) return null;
                 /** What the picture is made of, for the Export window and for an AI app's frames. */
                 const picture = {
-                  loadVideo: async () => (await fetch(reviewVideo.video!.url)).blob(),
+                  // The file itself: its address may be that of the light copy that stands in for it (services/playFile.ts).
+                  loadVideo: async () => reviewVideo.video!.file ?? (await fetch(reviewVideo.video!.url)).blob(),
                   videoName: reviewVideo.video.name,
                   videoUrl: reviewVideo.video.url,
                   inserts: activeJob.videoInserts,

@@ -60,24 +60,37 @@ const unpack = async (packed, dir, { kind, pictures, from }, signal) => {
       const out = fs.createWriteStream(first);
       fs.createReadStream(packed, { start: at, end: at + size - 1 }).on('error', reject).pipe(out).on('error', reject).on('finish', resolve);
     });
-    for (let n = 1; n < stays; n++) await fs.promises.link(first, name(frame + n)).catch(() => fs.promises.copyFile(first, name(frame + n)));
+    // A file takes 1,023 more names on Windows: then a copy of it is the one that gets them.
+    let held = first;
+    for (let n = 1; n < stays; n++) {
+      const next = name(frame + n);
+      await fs.promises.link(held, next).catch(async () => {
+        await fs.promises.copyFile(held, next);
+        held = next;
+      });
+    }
     at += size;
     frame += stays;
   }
   return frame;
 };
 
+/** Light as the curve of a screen has it (sRGB), 16 bits. */
+const SCREEN_CURVE = `'if(lte(val/maxval,0.0031308),val*12.92,(1.055*pow(val/maxval,1/2.4)-0.055)*maxval)'`;
+/** An EXR's clear parts made as every other picture has them, in light, and then shown. */
+const CLEAR_LIGHT = `format=gbrapf32le,unpremultiply=inplace=1,format=gbrap16le,lutrgb=r=${SCREEN_CURVE}:g=${SCREEN_CURVE}:b=${SCREEN_CURVE},`;
+
 /** The ffmpeg arguments for a master of the numbered pictures `pattern`; or, with `one`, for a PNG of the first of them. */
 export const sequenceArgs = (pattern, output, { kind, fps, clear, matrix, one = false }) => [
   '-hide_banner', '-loglevel', 'error', '-nostats', '-progress', 'pipe:1',
-  // EXR holds light; it is shown by the curve screens have.
-  ...(kind === 'exr' ? ['-apply_trc', 'iec61966_2_1'] : []),
+  // EXR holds light; it is shown by the curve screens have. With clear parts, its colours are held as dim as they are see-through: that is undone first, on the light itself.
+  ...(kind === 'exr' && !clear ? ['-apply_trc', 'iec61966_2_1'] : []),
   '-framerate', String(fps), '-start_number', '0', '-i', pattern,
   ...(one
-    ? ['-frames:v', '1', '-vf', `scale=in_color_matrix=${matrix},format=${clear ? 'rgba' : 'rgb24'}`, '-c:v', 'png', '-f', 'image2pipe']
+    ? ['-frames:v', '1', '-vf', `${kind === 'exr' && clear ? CLEAR_LIGHT : ''}scale=in_color_matrix=${matrix},format=${clear ? 'rgba' : 'rgb24'}`, '-c:v', 'png', '-f', 'image2pipe']
     : [
         // By way of RGB: pictures are written by other numbers than video is (colourMatrix.js).
-        '-vf', `scale=in_color_matrix=${matrix},format=${clear ? 'gbrap16le' : 'gbrp16le'},scale=out_color_matrix=bt709:out_range=tv,format=${clear ? 'yuva444p10le' : 'yuv422p10le'},setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv`,
+        '-vf', `${kind === 'exr' && clear ? CLEAR_LIGHT : ''}scale=in_color_matrix=${matrix},format=${clear ? 'gbrap16le' : 'gbrp16le'},scale=out_color_matrix=bt709:out_range=tv,format=${clear ? 'yuva444p10le' : 'yuv422p10le'},setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv`,
         '-c:v', 'prores_ks', '-profile:v', clear ? '4' : '3', ...(clear ? ['-alpha_bits', '16'] : []), '-vendor', 'apl0',
         '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-f', 'mov',
       ]),

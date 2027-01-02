@@ -36,16 +36,17 @@ export const ordinaryCube = (n = 65) => {
 };
 
 /** In the graph's own writing, 10 bits. */
-const WRITTEN = 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p10le,setparams=colorspace=bt709';
+export const inRoom = 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p10le,setparams=colorspace=bt709';
 /** An HDR file (its `-i` report) brought into the room. */
 export const hdrIn = (report = '') => {
-  const pq = /\bsmpte2084\b/.test(/Video:[^\n]*/.exec(report)?.[0] ?? '');
-  const read = 'zscale=pin=bt2020:min=bt2020nc:rin=tv';
+  const said = /Video:[^\n]*/.exec(report)?.[0] ?? '';
+  const pq = /\bsmpte2084\b/.test(said);
+  const read = `zscale=pin=bt2020:min=bt2020nc:rin=${/\(pc[,)]/.test(said) ? 'pc' : 'tv'}`;
   // HLG is the room's own curve: only the writing changes.
-  return pq ? `${read}:tin=smpte2084:t=arib-std-b67:npl=${SCREEN}:m=gbr:r=pc,format=gbrp12le,${WRITTEN}` : `${read}:m=gbr:r=pc,format=gbrp12le,${WRITTEN}`;
+  return pq ? `${read}:tin=smpte2084:t=arib-std-b67:npl=${SCREEN}:m=gbr:r=pc,format=gbrp12le,${inRoom}` : `${read}:m=gbr:r=pc,format=gbrp12le,${inRoom}`;
 };
 /** The filters that bring an ordinary picture in, by the table written at `cube`. `on`: when, as a timeline condition. */
-export const ordinaryIn = (cube, { clear = false, on = '' } = {}) => [`format=${clear ? 'gbrap12le' : 'gbrp12le'}`, `lut3d=file=${cube}:interp=tetrahedral${on ? `:enable='${on}'` : ''}`, ...(clear ? [] : [WRITTEN])];
+export const ordinaryIn = (cube, { clear = false, on = '' } = {}) => [`format=${clear ? 'gbrap12le' : 'gbrp12le'}`, `lut3d=file=${cube}:interp=tetrahedral${on ? `:enable='${on}'` : ''}`, ...(clear ? [] : [inRoom])];
 
 /** The end of an HDR film: out of the room in `pix`, saying what it is. `told`: ffmpeg before 7 (colourMatrix.js). */
 export const leavesRoom = (kind, pix) => {

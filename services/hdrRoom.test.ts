@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CAMERAS } from './gradeBake.ts';
-import { cameraEnter, isHdrCodec, runCameraHdr, takeCamera } from './hdrRoom.ts';
+import { camerasOver, cameraEnter, isHdrCodec, runCameraHdr, takeCamera } from './hdrRoom.ts';
 import { NEUTRAL_GRADE, type VideoLook } from './videoLooks.ts';
 
 const near = (a: number, b: number, by: number, what = '') => assert.ok(Math.abs(a - b) <= by, `${what} ${a} is not ${b}`);
@@ -53,4 +53,13 @@ test('the camera comes out of a look and the rest of it stays; one that is not f
   assert.throws(() => takeCamera(look({ only: 'person' })), /first node/);
   assert.equal(takeCamera(graph([node('1', 'vlog', { off: true }), node('2')], inRow)).camera, null);
   assert.deepEqual([isHdrCodec('hlg'), isHdrCodec('pq'), isHdrCodec('h265x'), isHdrCodec(undefined)], [true, true, false, false]);
+});
+
+test('a look on the lane says how the clips under it were filmed, for as long as it is over them', () => {
+  const on = [{ camera: 'slog3', start: 2, end: 6 }, { camera: 'vlog', start: 6, end: 10 }];
+  const over = (start: number, end: number) => camerasOver({ start, end }, on).map((c) => [c.camera, +c.start.toFixed(3), +c.end.toFixed(3)]);
+  assert.deepEqual(over(1.5, 2.9), [['slog3', 0.5, 4.5]], 'it begins over the clip');
+  assert.deepEqual(over(9, 11), [['vlog', 0, 1]], 'it ends over it');
+  assert.deepEqual(over(5, 7), [['slog3', 0, 1], ['vlog', 1, 5]], 'two meet over it');
+  assert.deepEqual([over(0, 2), over(10, 12)], [[], []]);
 });

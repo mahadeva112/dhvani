@@ -220,6 +220,8 @@ export interface ClipBin {
   fileByKey: (key: string) => File | undefined;
   /** Keeps a file in the bin (a clip's own, once a turned-round one plays in its place). */
   keepFile: (file: File) => void;
+  /** Video edit closed while these were on their way to the timeline. */
+  onLeft?: (files: File[]) => void;
   onMatchFrame: (clip: VideoInsert) => void;
   onFindInMedia: (clip: VideoInsert) => void;
   /** An adjustment clip over the same stretch. */
@@ -337,7 +339,20 @@ export const useVideoInsertLanes = (
   const [keyMenu, setKeyMenu] = useState<{ x: number; y: number; id: string; t: number } | null>(null);
   const replacer = useRef<HTMLInputElement>(null);
   const replaceFor = useRef<string | null>(null);
-  useEffect(() => () => importTask.current?.abort(), []);
+  /** The files being read for the timeline, which may be minutes for a camera's. */
+  const coming = useRef<File[]>([]);
+  const closed = useRef(false);
+  const onLeft = useRef(bin?.onLeft);
+  onLeft.current = bin?.onLeft;
+  useEffect(() => {
+    closed.current = false;
+    return () => {
+      closed.current = true;
+      importTask.current?.abort();
+      const left = [...coming.current, ...pendingDrops.current.flatMap((drop) => drop.files)];
+      if (left.length) onLeft.current?.(left);
+    };
+  }, []);
   useEffect(() => {
     if (!menu) return;
     const close = () => setMenu(null);
@@ -401,6 +416,7 @@ export const useVideoInsertLanes = (
     }
     const task = new AbortController();
     importTask.current = task;
+    coming.current = files;
     track ??= dest;
     setImporting(true);
     setMessage('');
@@ -424,6 +440,7 @@ export const useVideoInsertLanes = (
           }
         }
         if (task.signal.aborted) return;
+        coming.current = files;
       }
       for (const [n, file] of files.entries()) {
         if (isImageFile(file)) {
@@ -497,6 +514,7 @@ export const useVideoInsertLanes = (
       setMessage([...notes, ...errors].join(' '));
     } finally {
       importTask.current = null;
+      coming.current = [];
       if (!task.signal.aborted) setImporting(false);
     }
   };
@@ -570,7 +588,7 @@ export const useVideoInsertLanes = (
    * Fill there or in the gap at the playhead, at the speed that fills it.
    */
   const placeFromSource = async (file: File, from: number, to: number, mode: PlaceMode) => {
-    if (importTask.current) return;
+    if (importTask.current) return setMessage(`${file.name} did not go in: another file is still being read. Place it again after that.`);
     setFill(null);
     if (mode === 'replace') {
       const old = latest.current.clips.find((c) => c.id === picked);
@@ -580,6 +598,7 @@ export const useVideoInsertLanes = (
     }
     const task = new AbortController();
     importTask.current = task;
+    coming.current = [file];
     setImporting(true);
     setMessage('');
     try {
@@ -648,6 +667,7 @@ export const useVideoInsertLanes = (
       if (track === 1 && mode !== 'fit') setMessage(v1 ? `${file.name} is in V1; everything after it is ${v1.open!.by.toFixed(1)} s later.` : `${file.name} is on V1. It covers the video there: its sound and the dub play on, and the picture is back when you move it.`);
     } finally {
       importTask.current = null;
+      coming.current = [];
       if (!task.signal.aborted) setImporting(false);
     }
   };
@@ -974,13 +994,32 @@ export const useVideoInsertLanes = (
   };
 
   /** Replace: another file plays in the clip's place, keeping its place, length, look and fades. The clip's new id. */
-  const replaceWith = async (id: string, file: File, quiet = false, silent = false, fromAt = 0): Promise<string | null> => {
-    if (importTask.current) return null;
+  /** A picture of a film's own kinds (EXR, DPX, TIFF), which the page cannot show, as a PNG; any other file as it is. */
+  const shownFile = async (file: File, signal?: AbortSignal): Promise<File> => {
+    const [film] = picturesApart([file]).sure;
+    return film ? makeSequence(film, timecodeFps(), { signal, onShare: (share) => setMessage(`${film.name}, making it ready · ${Math.round(share * 100)}%`) }) : file;
+  };
+  const notIn = (file: File, err: unknown) => `${file.name} could not be brought in: ${err instanceof Error ? err.message : String(err)}`;
+  const replaceWith = async (id: string, given: File, quiet = false, silent = false, fromAt = 0): Promise<string | null> => {
+    if (importTask.current) {
+      if (!quiet) setMessage(`${given.name} did not go in: another file is still being read. Replace it again after that.`);
+      return null;
+    }
     const task = new AbortController();
     importTask.current = task;
+    coming.current = [given];
     setImporting(true);
     setMessage('');
     try {
+      let file = given;
+      try {
+        file = await shownFile(given, task.signal);
+      } catch (err) {
+        if (!task.signal.aborted) setMessage(notIn(given, err));
+        return null;
+      }
+      if (task.signal.aborted) return null;
+      if (file !== given) setMessage('');
       if (isImageFile(file)) {
         // A picture in the clip's place: held for the clip's whole length, no sound.
         const { clips: current, limit: end } = latest.current;
@@ -1026,6 +1065,7 @@ export const useVideoInsertLanes = (
       return fresh.id;
     } finally {
       importTask.current = null;
+      coming.current = [];
       if (!task.signal.aborted) setImporting(false);
     }
   };
@@ -1079,6 +1119,7 @@ export const useVideoInsertLanes = (
       if (!task.signal.aborted) setMessage(err instanceof Error ? err.message : 'The clip could not be turned round.');
     } finally {
       importTask.current = null;
+      coming.current = [];
       if (!task.signal.aborted) setImporting(false);
     }
   };
@@ -1120,6 +1161,7 @@ export const useVideoInsertLanes = (
       if (next.takes?.span) setMessage(`${next.file.name} is shorter than the clip: it ends with it. Another take fills the place again.`);
     } finally {
       importTask.current = null;
+      coming.current = [];
       if (!task.signal.aborted) setImporting(false);
     }
   };
@@ -1128,7 +1170,8 @@ export const useVideoInsertLanes = (
     const found: ClipTake[] = [];
     const bad: File[] = [];
     const signal = new AbortController().signal;
-    for (const [n, file] of files.entries()) {
+    for (const [n, given] of files.entries()) {
+      const file = await shownFile(given).catch(() => given);
       if (isImageFile(file)) found.push({ file, duration: STILL_FILE_SECONDS, from: 0, still: 'image' });
       else {
         const duration = await readDuration(file, signal, (share) => setMessage(makingCopy(file, share)));
@@ -1136,6 +1179,8 @@ export const useVideoInsertLanes = (
         else bad.push(file);
       }
     }
+    // The timeline as it was when Video edit closed is not the one there is now.
+    if (closed.current) return onLeft.current?.(files);
     const { clips: now, limit: end, onChange: save } = latest.current;
     if (found.length && now.some((c) => c.id === id)) {
       save(now.map((c) => (c.id === id ? addTakes(c, found) : c)), end, undefined, { linked: true });

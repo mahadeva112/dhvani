@@ -1,3 +1,4 @@
+import { isVideoFile } from './videoName.ts';
 import { playFile } from './playFile.ts';
 import { useSyncExternalStore } from 'react';
 import type { BatchJob } from '../types';
@@ -256,7 +257,7 @@ export const makeEndSlide = async (job: BatchJob, { video, found, aspect }: EndS
 };
 /** A video slide's own sound, for the timeline; none when it has none. */
 export const slideSound = async (file: File, duration: number): Promise<AudioFileRecord[]> => {
-  const heard = file.type.startsWith('video/') ? await loadTimelineAudio(file, duration, new AbortController().signal).catch(() => null) : null;
+  const heard = isVideoFile(file) ? await loadTimelineAudio(file, duration, new AbortController().signal).catch(() => null) : null;
   return heard ? [{ id: crypto.randomUUID(), name: file.name, blob: heard.blob, duration: heard.buffer.duration, sampleRate: heard.buffer.sampleRate, channels: heard.buffer.numberOfChannels }] : [];
 };
 /** The sound goes by its clip's id. */

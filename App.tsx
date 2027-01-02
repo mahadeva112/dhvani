@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo, startTransition } from 'react';
+import { withMedia } from './services/timelineMedia';
 import { RefreshCw, AlertTriangle, Languages, X } from 'lucide-react';
 import { ProHeader, DEFAULT_LANGUAGES, DEFAULT_TARGET_LANGUAGE, HeaderQuota } from './components/ProHeader';
 import { CLOSE_MOTION_EVENT } from './components/stepHeaderSlot';
@@ -859,6 +860,9 @@ const scriptUpdateProblem = (job: BatchJob, project: ProjectJsonData): string | 
 
 /** What Update script takes from the file besides the cues: the transcript's own fields, where the file has them. */
 const SCRIPT_FIELDS = ['originalSrt', 'translatedSrt', 'targetSource', 'sourceLanguage', 'detectedLanguage', 'transcriptCuts'] as const;
+
+/** Whether a project's own file is a video. */
+const hasOwnPicture = (job: Pick<BatchJob, 'file'>) => isVideoFile(job.file);
 
 export default function App() {
   // --- STATE ---
@@ -2290,7 +2294,7 @@ export default function App() {
       // Pressed while that sound is still being read, Transcribe waits for it.
       let original = queueRef.current.find((job) => job.id === jobId)?.audioBuffer;
       const reading = originalReading.current.get(jobId);
-      if (file.type.startsWith('video/') && !(isStreamedAudio(original) && original.serverOriginal) && reading) {
+      if (isVideoFile(file) && !(isStreamedAudio(original) && original.serverOriginal) && reading) {
         setTranscriptions((all) => ({ ...all, [jobId]: 'Reading the sound first...' }));
         const read = await new Promise<WaveAudio | null>((done, fail) => {
           const stop = () => fail(new DOMException('Transcription cancelled', 'AbortError'));
@@ -7940,7 +7944,7 @@ export default function App() {
       waitingForUser: live.syncGuard?.jobId === job.id ? 'Dhvani asks the user in the app whether to keep their hand edits before Sync again.' : null,
       retaking: live.syncTakesBusy?.jobId === job.id,
       voices: Object.fromEntries(Object.entries(job.cast || {}).map(([speaker, v]) => [speaker, v.voiceId])),
-      hasVideo: Boolean(job.file?.type?.startsWith('video/')) || aiHasVideoRef.current.has(job.id),
+      hasVideo: hasOwnPicture(job) || aiHasVideoRef.current.has(job.id),
       music: backgroundOf(job) ? 'on the background track' : aiPendingMusicRef.current[job.id] ? 'waiting for the dub (dhvani_app_add_music)' : null,
       texts: (job.videoTexts || []).map((t) => ({ id: t.id, text: t.text, start: t.start, end: t.end })),
       captionFont: job.captionStyle?.font ?? DEFAULT_CAPTION_STYLE.font,
@@ -7992,7 +7996,7 @@ export default function App() {
           const job = queueRef.current.find((j) => j.id === next.jobId);
           if (!job) throw new Error('That project is not in Dhvani any more.');
           if (!job.syncedBlob || !job.syncBank) throw new Error('This project has no dub yet: Sync it first.');
-          const hasPicture = Boolean(job.file?.type?.startsWith('video/')) || Boolean(await getReviewVideo(job.id).catch(() => null));
+          const hasPicture = hasOwnPicture(job) || Boolean(await getReviewVideo(job.id).catch(() => null));
           if (!hasPicture) throw new Error('This project has no video to make the file from.');
           await openForAi(job);
           await waitFor(() => aiLiveRef.current.activeId === job.id);
@@ -8622,7 +8626,7 @@ export default function App() {
           ? stick === null ? stickText(changed, undefined, changed.start) : changed
           : await (async () => {
               const ask = readStick(stick);
-              const video = (await getReviewVideo(job.id).catch(() => null)) ?? (job.file?.type?.startsWith('video/') ? job.file : null);
+              const video = (await getReviewVideo(job.id).catch(() => null)) ?? (hasOwnPicture(job) ? job.file! : null);
               if (!video) throw new Error('This project has no video to follow a thing in.');
               return stickTextTo(job, video as File, videoLimitOf(job), changed, ask);
             })();
@@ -8669,7 +8673,7 @@ export default function App() {
         if (asked.op === 'stickMask') {
           const clip = (now.videoInserts ?? []).find((c) => c.id === asked.clipId);
           if (!clip) throw new Error(`No clip ${asked.clipId}; dhvani_app_clips without change lists them.`);
-          const video = (await getReviewVideo(job.id).catch(() => null)) ?? (now.file?.type?.startsWith('video/') ? now.file : null);
+          const video = (await getReviewVideo(job.id).catch(() => null)) ?? (hasOwnPicture(now) ? now.file! : null);
           const made = await stickClipMask(now, video as File | null, limit, clip, String(asked.maskId ?? ''), readStick(asked.stick));
           const next = (queueRef.current.find((j) => j.id === job.id)?.videoInserts ?? []).map((c) => (c.id === clip.id ? { ...c, masks: made.masks } : c));
           aiLiveRef.current.handleVideoInsertsChange(next, limit, [], { linked: true });
@@ -8862,7 +8866,7 @@ export default function App() {
           };
         }
         if (action === 'find') {
-          const hasPicture = Boolean(job.file?.type?.startsWith('video/')) || Boolean(await getReviewVideo(job.id).catch(() => null));
+          const hasPicture = hasOwnPicture(job) || Boolean(await getReviewVideo(job.id).catch(() => null));
           if (!hasPicture) throw new Error('This project has no video, so there is no picture to read.');
           await openForAi(job);
           await waitFor(() => aiLiveRef.current.activeId === job.id);
@@ -8902,7 +8906,7 @@ export default function App() {
           return { lang, made: done.made, ...(done.skipped.length ? { skipped: done.skipped } : {}), note: 'Each is an ordinary text on its language\'s lane: dhvani_app_edit_text changes it.' };
         }
         if (action === 'look') {
-          const hasPicture = Boolean(job.file?.type?.startsWith('video/')) || Boolean(await getReviewVideo(job.id).catch(() => null));
+          const hasPicture = hasOwnPicture(job) || Boolean(await getReviewVideo(job.id).catch(() => null));
           if (!hasPicture) throw new Error('This project has no video, so Video edit cannot open to read the picture.');
           await openForAi(job);
           await waitFor(() => aiLiveRef.current.activeId === job.id);
@@ -9089,7 +9093,7 @@ export default function App() {
       case 'make_smaller': {
         const job = projectFor(args.projectId);
         const height = [720, 480, 360].includes(Number(args.height)) ? (Number(args.height) as 720 | 480 | 360) : 720;
-        if (!job.file?.type?.startsWith('video/')) throw new Error('This project\'s file is not a video.');
+        if (!hasOwnPicture(job)) throw new Error('This project\'s file is not a video.');
         if (job.smallerVideo?.state === 'running') throw new Error('A smaller copy is already being made.');
         const file = job.file;
         updateJob(job.id, { smallerVideo: { mode: 'existing', state: 'running', height, fromBytes: file.size } });
@@ -9121,7 +9125,7 @@ export default function App() {
       case 'export_video': {
         const job = projectFor(args.projectId);
         if (!job.syncedBlob || !job.syncBank) throw new Error('This project has no dub yet. Run dhvani_app_dub_sync first.');
-        const hasPicture = Boolean(job.file?.type?.startsWith('video/')) || Boolean(await getReviewVideo(job.id).catch(() => null));
+        const hasPicture = hasOwnPicture(job) || Boolean(await getReviewVideo(job.id).catch(() => null));
         if (!hasPicture) throw new Error('This project has no video, so there is no MP4 to make. Import a video with it (videoPath).');
         await openForAi(job);
         await waitFor(() => aiLiveRef.current.activeId === job.id);
@@ -9148,7 +9152,7 @@ export default function App() {
       case 'frames': {
         const job = projectFor(args.projectId);
         if (!job.syncedBlob || !job.syncBank) throw new Error('Frames come from Video edit, and this project has no dub yet: run dhvani_app_dub_sync, or dhvani_app_edit_only for a video with no dub.');
-        const hasPicture = Boolean(job.file?.type?.startsWith('video/')) || Boolean(await getReviewVideo(job.id).catch(() => null));
+        const hasPicture = hasOwnPicture(job) || Boolean(await getReviewVideo(job.id).catch(() => null));
         if (!hasPicture) throw new Error('This project has no video to look at.');
         if (loadAiAccess() === 'read' && activeJobIdRef.current !== job.id) throw new Error('Dhvani lets AI apps only look, so another project is not opened in the user\'s place. Ask the user to open it.');
         await openForAi(job);
@@ -9547,7 +9551,7 @@ export default function App() {
           buffers: (more) => setTrackBuffers((all) => ({ ...all, ...more })),
           bufferOf: (id) => trackBuffersRef.current[id],
           limitOf: videoLimitOf,
-          videoOf: async (job) => (await getReviewVideo(job.id).catch(() => null)) ?? (job.file?.type?.startsWith('video/') ? job.file : null),
+          videoOf: async (job) => (await getReviewVideo(job.id).catch(() => null)) ?? (hasOwnPicture(job) ? job.file! : null),
           languageOf: (job) => job.language || selectedLanguage,
           pauseOf: loadPassagePause,
           editLines: (projectId, edits) => runAiCommand({ id: '', tool: 'edit_lines', args: { projectId, edits }, client }),
@@ -10400,7 +10404,7 @@ export default function App() {
             setIsPhoneticKeyboardOpen(true);
           }}
           onAutoTranscribe={handleAutoTranscribe}
-          onEditOnly={activeJob && !activeJob.syncReport && (activeJob.file?.type?.startsWith('video/') || /\.(mp4|mov|mkv|webm|m4v|avi)$/i.test(activeJob.file?.name ?? '')) ? () => {
+          onEditOnly={activeJob && !activeJob.syncReport && hasOwnPicture(activeJob) ? () => {
             const problem = startEditOnly(activeJob);
             if (problem) window.alert(problem);
           } : undefined}
@@ -10571,6 +10575,7 @@ export default function App() {
           onDownloadSrt={handleDownloadMasterSrt}
           onDownloadScript={handleDownloadMasterScript}
           onUpdateJobFields={(patch) => activeJob && updateJob(activeJob.id, patch)}
+          onAddToMedia={(id, added) => updateJobWith(id, (job) => ({ videoMedia: withMedia(job.videoMedia ?? [], added) }))}
           customPrompt={projectStyle.customPrompt}
           promptPresetId={projectStyle.promptPresetId}
           onRetranslateSegments={handleRetranslateWithPrompt}

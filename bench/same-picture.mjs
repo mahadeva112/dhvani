@@ -2,10 +2,14 @@
 // made-up timeline in the real app, takes the viewer's picture of each, makes
 // the MP4 once, and compares the two, frame by frame:
 //   npm run build && node bench/same-picture.mjs [--only name,name] [--pictures folder]
+//     [--v1 camera|upright|wide]
+// With --v1 the video itself is a camera's file the browser cannot show, so the
+// viewer plays its light copy: 1080p ProRes, the same filmed upright, or an MXF
+// with wide pixels. The MP4 must then be as large as the file and as sharp.
 // It starts a backend of its own, with an empty settings folder and no keys,
 // and a hidden Chrome or Edge. Ends with 1 when a picture differs by more than
 // its scene allows.
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -16,6 +20,8 @@ const arg = (name) => (process.argv.includes(name) ? process.argv[process.argv.i
 const only = arg('--only').split(',').filter(Boolean);
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'dhvani-same-picture-'));
+const camera = arg('--v1');
+if (camera && !['camera', 'upright', 'wide'].includes(camera)) throw new Error('--v1 is camera, upright or wide.');
 const pictures = arg('--pictures') && path.resolve(arg('--pictures'));
 if (pictures) fs.mkdirSync(pictures, { recursive: true });
 const ffmpeg = (await import('ffmpeg-static')).default;
@@ -37,6 +43,8 @@ const EACH = 1.2;
 const LOOK = { contrast: 1.25, saturation: 1.3, temperature: 20, gain: { master: 1.08, color: '#ffe8d0' } };
 /** How far the two may be apart, of 255: on average, and for all but the worst 1 % of the picture. What the MP4's own squeezing makes is 1 to 2, and up to 18 on a hard edge. */
 const MOST = [2.6, 22];
+/** With a camera's file the viewer shows a light copy, which is softer: 720 lines, and squeezed more. */
+const FROM_A_COPY = [3.4, 36];
 /** name, and what puts it there from `at` to `end`; `a` has the files and calls the app. `most`: where a scene may be further apart, and why. */
 const SCENES = [
   { name: 'V1 alone' },
@@ -70,8 +78,21 @@ const made = (name, ...args) => {
 const TAGS = ['-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709'];
 const H264 = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '12', '-g', '12', '-pix_fmt', 'yuv420p', ...TAGS];
 const TO709 = 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p';
+/** What it is shown at, and where its rows of one pixel are: gone in a copy with fewer lines. */
+const SHOWN = camera === 'upright' ? [1080, 1920] : [1920, 1080];
+const ROWS = { x: SHOWN[0] * 0.7, y: SHOWN[1] * 0.4, size: 160 };
+const cameraFile = (seconds) => {
+  const [w, h] = SHOWN;
+  const picture = ['-f', 'lavfi', '-i', `testsrc2=s=${w / 2}x${h}:r=${FPS}:d=${seconds}`, '-f', 'lavfi', '-i', `gradients=s=${w / 2}x${h}:r=${FPS}:d=${seconds}:c0=0x20140c:c1=0xe8b894:c2=0x3a6ea5:n=3:seed=7:speed=0.01`, '-f', 'lavfi', '-i', `sine=f=300:d=${seconds}:r=48000`];
+  const fine = `color=black:s=${ROWS.size}x${ROWS.size}:r=${FPS}:d=1,format=gray,geq=lum='255*mod(Y,2)',loop=-1:size=${FPS},trim=duration=${seconds}[fine];[0][1]hstack[both];[both][fine]overlay=x=${ROWS.x}:y=${ROWS.y}:shortest=1,scale=out_color_matrix=bt709:out_range=tv`;
+  const prores = ['-c:v', 'prores_ks', '-profile:v', '3', ...TAGS, '-c:a', 'pcm_s16le'];
+  if (camera === 'wide') return made('v1.mxf', ...picture, '-filter_complex', `${fine},scale=1440:1080,setsar=4/3,format=yuv422p`, '-c:v', 'mpeg2video', '-b:v', '50M', '-maxrate', '50M', '-bufsize', '18M', '-g', '12', ...TAGS, '-c:a', 'pcm_s16le', '-shortest');
+  if (camera === 'camera') return made('v1.mov', ...picture, '-filter_complex', `${fine},format=yuv422p10le`, ...prores, '-shortest');
+  const side = made('side.mov', ...picture, '-filter_complex', `${fine},format=yuv422p10le,transpose=cclock`, ...prores, '-shortest');
+  return made('v1.mov', '-display_rotation', '-90', '-i', side, '-c', 'copy');
+};
 const footage = (seconds) => ({
-  v1: made('v1.mp4', '-f', 'lavfi', '-i', `testsrc2=s=640x720:r=${FPS}:d=${seconds}`, '-f', 'lavfi', '-i', `gradients=s=640x720:r=${FPS}:d=${seconds}:c0=0x20140c:c1=0xe8b894:c2=0x3a6ea5:n=3:seed=7:speed=0.01`, '-f', 'lavfi', '-i', `sine=f=300:d=${seconds}`, '-filter_complex', `[0][1]hstack,${TO709}`, ...H264, '-c:a', 'aac', '-shortest'),
+  v1: camera ? cameraFile(seconds) : made('v1.mp4', '-f', 'lavfi', '-i', `testsrc2=s=640x720:r=${FPS}:d=${seconds}`, '-f', 'lavfi', '-i', `gradients=s=640x720:r=${FPS}:d=${seconds}:c0=0x20140c:c1=0xe8b894:c2=0x3a6ea5:n=3:seed=7:speed=0.01`, '-f', 'lavfi', '-i', `sine=f=300:d=${seconds}`, '-filter_complex', `[0][1]hstack,${TO709}`, ...H264, '-c:a', 'aac', '-shortest'),
   clip: made('clip.mp4', '-f', 'lavfi', '-i', `mandelbrot=s=1280x720:r=${FPS}`, '-t', '4', '-vf', TO709, ...H264),
   green: made('green.mp4', '-f', 'lavfi', '-i', `color=0x00c800:s=1280x720:r=${FPS}:d=4`, '-f', 'lavfi', '-i', `gradients=s=400x400:r=${FPS}:d=4:c0=0xc08060:c1=0xf0e0d0:n=2:seed=3:speed=0.01`, '-filter_complex', `[0][1]overlay=x=440+40*t:y=160,${TO709}`, ...H264),
   prores: made('prores.mov', '-f', 'lavfi', '-i', `smptehdbars=s=1280x720:r=${FPS}:d=4`, '-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv422p10le', '-c:v', 'prores_ks', '-profile:v', '3', ...TAGS),
@@ -157,7 +178,10 @@ const timecode = (t) => {
 
 const began = Date.now();
 const said = (text) => console.log(`${((Date.now() - began) / 1000).toFixed(1).padStart(5)} s  ${text}`);
-const scenes = SCENES.filter((s) => !only.length || only.some((o) => s.name.includes(o))).map((s, n) => ({ ...s, at: Math.round(n * EACH * FPS) / FPS, end: Math.round((n + 1) * EACH * FPS) / FPS }));
+/** Enough to see V1 by itself, under a clip, drawn on and behind a text. */
+const OF_A_CAMERA = ['V1 alone', 'moved and turned', 'oval mask', 'colour wheels', 'green screen on V1', 'a title'];
+const wanted = only.length ? only : camera ? OF_A_CAMERA : [];
+const scenes = SCENES.filter((s) => !wanted.length || wanted.some((o) => s.name.includes(o))).map((s, n) => ({ ...s, at: Math.round(n * EACH * FPS) / FPS, end: Math.round((n + 1) * EACH * FPS) / FPS }));
 let backend;
 let page;
 let bad = 0;
@@ -194,6 +218,7 @@ try {
     }
   }
   await until('Video edit', `document.querySelector('nav[aria-label="Panels"]')`);
+  if (camera) await until('its light copy', `[...document.querySelectorAll('video')].some((v) => v.videoWidth && v.offsetParent)`, 40_000);
   said('Video edit is open');
   for (const s of scenes) {
     const clip = async (set, filePath = files.clip) => {
@@ -242,6 +267,15 @@ try {
     else await wait(200);
   }
   said('the MP4 is made');
+  if (camera) {
+    const size = /, (\d+x\d+)/.exec(spawnSync(ffmpeg, ['-hide_banner', '-i', mp4], { encoding: 'utf8' }).stderr.match(/Video:[^\n]*/)?.[0] ?? '')?.[1];
+    const rows = execFileSync(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-ss', String(scenes[0].look), '-i', mp4, '-frames:v', '1', '-vf', `crop=100:100:${ROWS.x + 30}:${ROWS.y + 30},format=gray`, '-f', 'rawvideo', 'pipe:1']);
+    const mean = rows.reduce((a, b) => a + b, 0) / rows.length;
+    const contrast = Math.sqrt(rows.reduce((a, b) => a + (b - mean) ** 2, 0) / rows.length);
+    const ok = size === SHOWN.join('x') && contrast > 60;
+    if (!ok) bad += 1;
+    console.log(`${ok ? '  same  ' : '  APART '} its own size and sharpness       ${size}, rows of a pixel apart by ${contrast.toFixed(0)} (from the file itself: over 60)`);
+  }
   // The very frames: counted, as a seek may land a frame off. Their colours worked out exactly: ffmpeg's quick way is 2 to 3 too dark.
   const numbers = scenes.map((s) => Math.round(s.look * FPS));
   execFileSync(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-i', mp4, '-vf', `select='${numbers.map((n) => `eq(n,${n})`).join('+')}',scale=flags=accurate_rnd+full_chroma_int,format=rgb24`, '-fps_mode', 'passthrough', path.join(work, 'mp4-%02d.png')]);
@@ -253,7 +287,7 @@ try {
   for (const [n, s] of scenes.entries()) {
     const frame = fs.readFileSync(path.join(work, `mp4-${String(n + 1).padStart(2, '0')}.png`));
     const { mean, worst } = apart(pixels(['-i', 'pipe:0'], s.viewer), pixels(['-i', 'pipe:0'], frame));
-    const most = s.most ?? MOST;
+    const most = s.most ?? (camera ? FROM_A_COPY : MOST);
     const ok = mean <= most[0] && worst <= most[1];
     if (!ok) bad += 1;
     console.log(`${ok ? '  same  ' : '  APART '} ${s.name.padEnd(28)} ${mean.toFixed(2).padStart(6)} on average, ${worst.toFixed(0).padStart(4)} at worst  (at most ${most.join(', ')})`);

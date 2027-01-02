@@ -29,7 +29,7 @@ export const CALL_MS = 120_000;
 const MEDIA_MS = 30 * 60_000;
 
 const MEDIA_EXTENSIONS = new Set([
-  '.mp4', '.mov', '.mkv', '.webm', '.m4v', '.avi', '.mxf',
+  '.mp4', '.mov', '.mkv', '.webm', '.m4v', '.avi', '.mxf', '.mpg', '.mpeg', '.mts', '.m2ts', '.ts', '.wmv', '.3gp', '.flv',
   '.wav', '.mp3', '.m4a', '.aac', '.flac', '.ogg', '.opus', '.aif', '.aiff', '.wma',
 ]);
 

@@ -56,7 +56,7 @@ test('light copy: clear parts are seen in the report, and the rate goes by the s
 
 test('a picture with clear parts the page has nothing else to show of is copied as a WebM that keeps them', () => {
   const args = clearProxyArgs('in.mov', 'out.mp4', { side: 720, rate: 4e6 });
-  assert.ok(args.some((a) => a.endsWith('format=yuva420p')));
+  assert.ok(args.some((a) => a.includes('out_color_matrix=bt709') && a.includes('format=yuva420p,setparams=colorspace=bt709')), 'and says its colours');
   assert.equal(args[args.indexOf('-f') + 1], 'webm');
   assert.equal(args[args.indexOf('-fps_mode') + 1], 'passthrough');
   assert.equal(args.at(-1), 'out.mp4');

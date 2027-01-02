@@ -1,3 +1,4 @@
+import { isVideoFile } from './videoName.ts';
 import { AudioSegment, WordTimestamp, type ThreeStepPart, type TranslationDoubt } from '../types';
 import type { ThreeStepNotes, StepModels, PromptStep } from './threeStep';
 import { apiStream, apiJson, apiGet, apiUpload, DhvaniApiError, StreamEvent, RequestOptions } from './apiClient';
@@ -148,7 +149,7 @@ export const transcribeAndTranslate = async (
   };
 
   // Only a video: its sound kept on the server is what the server would take from it anyway.
-  if (originalId && file.type.startsWith('video/')) {
+  if (originalId && isVideoFile(file)) {
     try {
       return await run(true);
     } catch (err) {

@@ -1,3 +1,4 @@
+import { isVideoFile } from './videoName.ts';
 import type { AudioMetadata, AudioSegment } from '../types';
 import { apiGetAudio, apiJson, apiPutBlob, apiPutBlobWithProgress, DhvaniApiError } from './apiClient.ts';
 import { analyzeAudio, audioBufferToWav, blobBytes, decodeAudioBlobUrl, detectSpeechSegments, httpBytes, HttpBytesError, readPcmPeaks, tooBigToDecodeWhole, type AudioAnalysisOptions, type ByteSource } from './audioService.ts';
@@ -177,7 +178,8 @@ export const loadOriginal = async (
   options?: AudioAnalysisOptions,
   read: OriginalRead = {}
 ): Promise<{ segments: AudioSegment[]; buffer: WaveAudio; metadata: AudioMetadata }> => {
-  if (!file.type.startsWith('audio/') && !file.type.startsWith('video/')) {
+  // Windows knows no type for a camera's MXF: by its name then.
+  if (!file.type.startsWith('audio/') && !isVideoFile(file)) {
     throw new Error('Invalid file type. Please upload an audio (MP3, WAV, etc.) or video file.');
   }
   let audio: WaveAudio | null = await readPcmPeaks(blobBytes(file), { levels: true });

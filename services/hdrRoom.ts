@@ -69,3 +69,7 @@ export const takeCamera = <T extends Graded>(look: T): { look: T; camera: string
   if (look.only || look.window) throw cannot();
   return { look: { ...look, grade: without(look.grade) }, camera: look.grade.camera };
 };
+
+/** The stretches of a clip that the lane's looks say were filmed in a log, on the clip's own clock: a look may cover a part of it, and two cameras may meet over it. */
+export const camerasOver = (clip: { start: number; end: number }, on: { camera: string; start: number; end: number }[]) =>
+  on.filter((c) => c.end > clip.start && c.start < clip.end).map((c) => ({ camera: c.camera, start: Math.max(0, c.start - clip.start), end: c.end - clip.start }));

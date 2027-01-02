@@ -15,10 +15,10 @@ import { stepFilters, stepSettings, writeStepFiles } from './gradeSteps.js';
 import { personFilters } from './personFilters.js';
 import { smoothCount, smoothFrames, smoothSides } from './smoothCut.js';
 import { arrangeSound, arrangeVideo, pictureFormat, runSettings } from './arrangeVideo.js';
-import { readStreams, runWithProgress, workingEncoders } from './smallerVideo.js';
+import { readStreams, runWithProgress, shownPicture, workingEncoders } from './smallerVideo.js';
 import { safeFileName } from './davinciExport.js';
 import { EFFECT_NAME, clearFilter, passMatrix, passSize, throughPage } from './pageEffects.js';
-import { hdrIn, hdrTags, hdrX265, leavesRoom, ordinaryCube, ordinaryIn } from './hdrRoom.js';
+import { inRoom, hdrIn, hdrTags, hdrX265, leavesRoom, ordinaryCube, ordinaryIn } from './hdrRoom.js';
 import { colourOut, movingMask, sidesMask, stillMask } from './quickMask.js';
 import { graph709, leaves709, matrixOf, tellsMatrix, to709 } from './colourMatrix.js';
 import { clipLook, keyValue, layerPlacement, visiblePart } from './clipPlacement.js';
@@ -347,11 +347,11 @@ export { duckRatio };
  * rotation, so its width and height swap), and its length; from its `-i` report.
  */
 export const clipPictureSize = (report = '') => {
-  const { width, height, duration } = readStreams(report);
-  const turn = /rotation of (-?\d+(?:\.\d+)?) degrees/.exec(report) || /\brotate\s*:\s*(-?\d+(?:\.\d+)?)/.exec(report);
-  const sideways = turn && Math.abs(Math.round(Number(turn[1]))) % 180 === 90;
-  return { width: sideways ? height : width, height: sideways ? width : height, duration };
+  const streams = readStreams(report);
+  return { ...(streams.width ? shownPicture(report, streams) : { width: streams.width, height: streams.height }), duration: streams.duration };
 };
+/** A picture with wide or narrow pixels (HDV, XDCAM, DV) at the size it is shown, before anything is measured on it. */
+const squarePixels = (size) => (size?.square ? [`scale=${size.width}:${size.height}:flags=lanczos`, 'setsar=1'] : []);
 
 /** A clip's look and timing settings from the request: checked to be numbers, held in range; anything unset is as an old clip has it. */
 /** The wipes, slides and iris a clip can come in with (services/videoEdit.ts WipeKind). */
@@ -482,13 +482,14 @@ export const isPictureFile = async (file) => {
 };
 
 /**
- * Seconds a stretch the page drew on is laid early: its frames are where the
- * video's own are, and one a hair after its own (a WebM rounds its times to a
- * thousandth) would show a frame late.
+ * Seconds a stream is laid early. Its frames are where the video's own are, or
+ * a hair after them (a WebM rounds its times to a thousandth, `fps=29.97` is
+ * not quite 30000/1001): then V1 flashed through for its first frame, and each
+ * of its own showed a frame late.
  */
 const EARLY = 0.002;
-/** A stream put at `seconds` of the film. Rounded: ffmpeg cuts a time down to its clock's step, and after `fps` a step is a whole frame, so 9.12 s at 25 came out a frame early. */
-const startsAt = (seconds, digits = 3) => `setpts='round(PTS-STARTPTS+${seconds.toFixed(digits)}/TB)'`;
+/** A stream put at `seconds` of the film. On a fine clock first: ffmpeg cuts a time to its clock's step, and after `fps`, or from an MXF, a step is a whole frame. */
+const startsAt = (seconds) => `settb=1/1000000,setpts='PTS-STARTPTS+${(seconds - EARLY).toFixed(5)}/TB'`;
 
 export const insertSettings = (clip) => {
   const bad = () => new ApiError('A video clip has invalid settings: export again.', { status: 400, code: 'export_bad_insert' });
@@ -545,13 +546,14 @@ export const insertSettings = (clip) => {
   // Its own look (Clip inspector › Color): the same sums as a look on the Look lane, over all of it.
   const look1 = clip.look && still !== 'blur' ? lookSettings([{ ...clip.look, start: 0, end: LOOK_ALL }], 0, LOOK_ALL)[0] : null;
   // In an HDR film: the table that brings its camera's log in (services/hdrRoom.ts).
-  const enter = clip.enter && !still ? lookSettings([{ ...clip.enter, start: 0, end: LOOK_ALL }], 0, LOOK_ALL)[0] : null;
+  // Several, or for a part of it, where a look on the lane says which camera it was; times on the clip's own clock.
+  const enter = clip.enter && !still ? lookSettings([clip.enter].flat().slice(0, 50).map((e) => ({ ...e, start: value(e?.start, 0), end: value(e?.end, LOOK_ALL) })), 0, LOOK_ALL).filter((e) => e.lut) : [];
   // One side of the person coloured, or what is behind them blurred, on the clip's own clock.
   const person = clip.person && still !== 'blur' ? personLooks([{ ...clip.person, start: 0, end: LOOK_ALL }], 0, LOOK_ALL)[0] : null;
   return {
     ...(EFFECT_NAME.test(clip.effects) && still !== 'blur' && { effects: clip.effects }),
     ...(look1 && { grade: look1 }),
-    ...(enter?.lut && { enter }),
+    ...(enter.length > 0 && { enter }),
     ...(person && { person }),
     ...((clip.slow === 'blend' || clip.slow === 'smooth') && !still && clip.freeze !== true && { slow: clip.slow }),
     speed: Math.min(4, Math.max(0.25, speed)),
@@ -681,7 +683,7 @@ const num = (v, places = 3) => {
 
 /** A clip's picture in more than 8 bits, with its see-through; and the filters that leave it so. */
 const DEEP_CLIP = 'format=gbrap12le';
-const KEEPS_DEEP = /^(setpts|tpad|trim|scale|crop|setsar|setparams|zscale|lut3d|colorchannelmixer|null|format=gbrap12le|format=gbrp\|gbrap)/;
+const KEEPS_DEEP = /^(settb|setpts|tpad|trim|scale|crop|setsar|setparams|zscale|lut3d|colorchannelmixer|null|format=gbrap12le|format=gbrp\|gbrap)/;
 
 /**
  * One clip's picture as ffmpeg draws it (services/videoEdit.ts `insertLayers`
@@ -738,6 +740,7 @@ export const insertPlan = (clip, { start = 0, end, frame, fps = 30, deep = false
   const read = clip.hdr ? [hdrRead(clip.hdr)] : [];
   // Stabilise: the detect pass's moves undone first, on the file's own frames (renderVideoExport ran it on the same stretch).
   if (!freeze && clip.stabFile) read.push(`vidstabtransform=input=${filterPath(clip.stabFile)}:smoothing=15:optzoom=1:interpol=bilinear`);
+  read.push(...squarePixels(clip));
   const between = freeze ? null : slowFilter(clip.slow, steps ? Math.min(...steps.map((p) => p.v)) : speed, fps);
   if (between) read.push(between);
   if (freeze) read.push('trim=end_frame=1', 'setpts=PTS-STARTPTS');
@@ -749,7 +752,10 @@ export const insertPlan = (clip, { start = 0, end, frame, fps = 30, deep = false
   const filters = clip.madeFile ? ['setpts=PTS-STARTPTS', clearFilter(`mk${(personMade += 1)}`), ...whole] : [...read];
   if (!clip.hdr) filters.push(...to709(clip.matrix));
   // An HDR film: an ordinary clip comes in as bright as it is on an ordinary screen, one in a camera's log as the light it filmed. What the page drew on is ordinary too.
-  if (clip.roomCube && (!clip.hdr || clip.madeFile)) filters.push(...ordinaryIn(clip.roomCube, { clear: true }));
+  // A green screen is taken out before that: its colour was picked on the picture as it is.
+  const keyed = clip.chroma ? [colourOut(chromaMatrix(cleanChroma(clip.chroma)))] : [];
+  const entering = clip.roomCube && (!clip.hdr || clip.madeFile);
+  if (entering) filters.push(...keyed, ...v1IntoRoom({ cube: clip.roomCube, enters: clip.roomEnters ?? [] }, from0, { clear: true, until: from0 + span }));
   // One side of the person coloured, and what is behind them blurred, on the file's own frames; `CUT_AT` is the cut's input once it has a number.
   // The picture as it is here: one the page drew on comes back at the size it was drawn at.
   const here = clip.madeFile ? passSize(size) : size;
@@ -764,7 +770,7 @@ export const insertPlan = (clip, { start = 0, end, frame, fps = 30, deep = false
   const mask = clip.mask ? maskSettings(clip.mask) : null;
   if (mask) filters.push(maskFilter(mask));
   // Green screen: the key colour made clear and its spill greyed, the same matrix the preview's SVG filter runs.
-  if (clip.chroma) filters.push(colourOut(chromaMatrix(cleanChroma(clip.chroma))));
+  if (!entering) filters.push(...keyed);
   if (clip.grade) filters.push(deep ? DEEP_CLIP : 'format=rgba', lookFilter(clip.grade, 0, { fx: false, deep }), ...(clip.grade.fx ? [clearKept(clip.grade.fx, here)] : []));
 
   if (moving) {
@@ -851,7 +857,7 @@ export const insertPlan = (clip, { start = 0, end, frame, fps = 30, deep = false
   if (lead - from0 > 0.0005) filters.push(`trim=start=${(lead - from0).toFixed(3)}`);
   const shown = Math.max(0, clip.start + lead - start);
   const hidden = clip.start + until - start;
-  filters.push(startsAt(clip.madeFile ? shown - EARLY : shown));
+  filters.push(startsAt(shown));
 
   // In a 10-bit film a clip keeps its own 10 bits, unless something on it is drawn by a filter that knows 8 only.
   if (deep) {
@@ -975,27 +981,33 @@ const mainFxRead = (fx, at, { fps, hdr }) => {
  * stretch (`input`), its effects drawn at the file's size, laid over the
  * picture so far (`base`), into `output`. `size` is the file's picture.
  */
-export const mainFxFilters = (fx, at, { input, image = null, base, output, name, start, size, fps = 30, hdr = false, matrix = null, enter = [] }) => {
+export const mainFxFilters = (fx, at, { input, image = null, base, output, name, start, size, fps = 30, hdr = false, matrix = null, room = null }) => {
   const out = [];
-  // `enter`: how an ordinary picture comes into an HDR film; what the page drew on is one, whatever it was before.
-  const pre = [...(hdr && !fx.madeFile ? [] : [...(hdr ? [] : to709(matrix)), ...enter]), ...mainFxRead(fx, at, { fps, hdr })];
+  const pre = [...(fx.madeFile ? [] : squarePixels(size)), ...(hdr ? [] : to709(matrix)), ...mainFxRead(fx, at, { fps, hdr })];
+  // How an ordinary picture comes into an HDR film, each stretch of it by its own camera; what the page drew on an HDR video is ordinary, whatever it was before.
+  const into = (clear) => (!room || (hdr && !fx.madeFile) ? [] : v1IntoRoom(hdr ? { cube: room.cube, enters: [] } : room, at.from, { clear, until: at.to }));
   const post = [];
   if (fx.glitch) post.push(...glitchFilters(fx.glitch, at.from0, size.width, fx.glitchAmount));
   if (blurFrames(fx.motionBlur) > 1) post.push(`tmix=frames=${blurFrames(fx.motionBlur)}`);
   const shown = at.from - start;
-  post.push(startsAt(fx.madeFile ? shown - EARLY : shown));
+  post.push(startsAt(shown));
   if (fx.chroma) {
     // The colour taken out, over what is put behind it.
-    out.push(`${input}${pre.join(',')},split=2[${name}a][${name}b]`, `[${name}a]drawbox=c=0x${fx.color.slice(1)}:t=fill[${name}c]`, `[${name}b]${colourOut(chromaMatrix(fx.chroma), { opaque: true })}[${name}k]`);
+    out.push(`${input}${pre.join(',')},split=2[${name}a][${name}b]`, `[${name}a]format=rgba,drawbox=c=0x${fx.color.slice(1)}:t=fill[${name}c]`, `[${name}b]${[colourOut(chromaMatrix(fx.chroma), { opaque: true }), ...into(true)].join(',')}[${name}k]`);
     let behind = `[${name}c]`;
     if (image) {
       out.push(`${image}${matrix ? 'scale=in_color_matrix=bt601,format=gbrp,' : ''}scale=${size.width}:${size.height}:force_original_aspect_ratio=increase,crop=${size.width}:${size.height},setsar=1[${name}i]`, `${behind}[${name}i]overlay=0:0:eof_action=repeat[${name}d]`);
       behind = `[${name}d]`;
     }
-    out.push(`${behind}[${name}k]overlay=0:0:format=auto,${post.join(',')}[${name}]`);
-  } else out.push(`${input}${[...pre, ...post].join(',')}[${name}]`);
+    if (room) {
+      out.push(`${behind}${ordinaryIn(room.cube).join(',')}[${name}o]`);
+      behind = `[${name}o]`;
+    }
+    out.push(`${behind}[${name}k]overlay=0:0:format=${room ? 'yuv420p10' : 'auto'},${post.join(',')}[${name}]`);
+  } else out.push(`${input}${[...pre, ...into(false), ...post].join(',')}[${name}]`);
+  const laid = room ? 'yuv420p10' : 'auto';
   // Its last picture stays to the end of the stretch: in a video whose frames lie between the MP4's, the last of them came after the file's own end and went without.
-  out.push(`${base}[${name}]overlay=0:0:eof_action=repeat:format=auto:enable='gte(t,${shown.toFixed(3)})*lt(t,${(at.to - start).toFixed(3)})'${output}`);
+  out.push(`${base}[${name}]overlay=0:0:eof_action=repeat:format=${laid}:enable='gte(t,${shown.toFixed(3)})*lt(t,${(at.to - start).toFixed(3)})'${output}`);
   return out;
 };
 
@@ -1360,17 +1372,19 @@ export const buildExportArgs = ({ video, videoFrom = 0, still = null, matrix = n
   // Written once, by the matrix it leaves with: twice costs a shade of the colour. A picture made in RGB does not say one of its own.
   // A card's own 10 bits (p010) only at the very end: ffmpeg turns a picture green that is in them already when it is made over once more.
   const mid = matrix && pix === 'p010le' ? 'yuv420p10le' : pix;
+  /** A layer with 8 bits brought the whole film down to them. */
+  const depth = !deep ? 'auto' : room || /420|p010/.test(pix) ? 'yuv420p10' : /422/.test(pix) ? 'yuv422p10' : 'auto';
   const laid = matrix && !told && !copyVideo ? `scale=out_color_matrix=bt709:out_range=tv,format=${mid}` : `format=${mid}`;
   const filters = [];
   // V1's effects, on its own picture before everything else: its file read again for each stretch.
   let mainIn = '[0:v]';
   if (hdr && !copyVideo && (room || !tailOnly)) {
-    filters.push(`[0:v]${hdrRead(hdr)}[v1sdr]`);
+    filters.push(`[0:v]${[hdrRead(hdr), ...squarePixels(pictureSize)].join(',')}[v1sdr]`);
     mainIn = '[v1sdr]';
   }
   // An HDR film: V1 is brought in as it was filmed, by its camera's table where a look says it was in log, else as an ordinary picture.
   const intoRoom = room ? v1IntoRoom(room, start) : [];
-  const entering = hdr ? [] : [...to709(matrix), ...intoRoom];
+  const entering = hdr ? [] : [...squarePixels(pictureSize), ...to709(matrix), ...intoRoom];
   if (entering.length && !copyVideo) {
     filters.push(`[0:v]${entering.join(',')}[v1in]`);
     mainIn = '[v1in]';
@@ -1389,7 +1403,7 @@ export const buildExportArgs = ({ video, videoFrom = 0, still = null, matrix = n
         image = `[${next++}:v]`;
       }
       const output = `[v1fx${n}]`;
-      filters.push(...mainFxFilters(fx, at, { input, image, base: mainIn, output, name: `m${n}`, start, size: pictureSize ?? { width, height }, fps, hdr, matrix, enter: room ? ordinaryIn((fx.madeFile && hdr ? null : room.enters.find((e) => e.start <= at.from + 0.01 && e.end > at.from + 0.01)?.cube) ?? room.cube) : [] }));
+      filters.push(...mainFxFilters(fx, at, { input, image, base: mainIn, output, name: `m${n}`, start, size: pictureSize ?? { width, height }, fps, hdr, matrix, room }));
       mainIn = output;
     }
     // Smooth Cuts: the frames made between a cut's two sides, over the ones that were there.
@@ -1397,7 +1411,7 @@ export const buildExportArgs = ({ video, videoFrom = 0, still = null, matrix = n
       for (const [k, part] of (fx.smooth ?? []).entries()) {
         args.push('-framerate', num(fps, 3), '-start_number', String(part.first), '-t', num(part.count / fps, 4), '-i', part.files);
         const [seq, output] = [`[sm${n}_${k}]`, `[v1s${n}_${k}]`];
-        filters.push(`[${next++}:v]${startsAt(part.at - start, 5)}${room ? `,${(hdr ? ordinaryIn(room.cube) : intoRoom).join(',')}` : ''}${seq}`, `${mainIn}${seq}overlay=eof_action=pass:repeatlast=0:format=auto${output}`);
+        filters.push(`[${next++}:v]${startsAt(part.at - start)}${room ? `,${(hdr ? [inRoom] : intoRoom).join(',')}` : ''}${seq}`, `${mainIn}${seq}overlay=eof_action=pass:repeatlast=0:format=${depth}${output}`);
         mainIn = output;
       }
     }
@@ -1465,7 +1479,7 @@ export const buildExportArgs = ({ video, videoFrom = 0, still = null, matrix = n
           `[base${index}][top${index}]blend=all_mode=${mode}[mix${index}]`,
           `[keep${index}][mix${index}][mask${index}]maskedmerge${composite}`
         );
-      } else filters.push(`${picture}${layer}${plan.overlay}${composite}`);
+      } else filters.push(`${picture}${layer}${plan.overlay.replace('format=auto', `format=${depth}`)}${composite}`);
       picture = composite;
     };
     for (const [index, entry] of plans.entries()) if (!after(entry)) lay(entry, index);
@@ -1691,15 +1705,22 @@ export const buildExportArgs = ({ video, videoFrom = 0, still = null, matrix = n
   return args;
 };
 
-/** V1, an ordinary picture, into an HDR film: each stretch a camera's table has by that, the rest as it is on an ordinary screen. Times as the looks have them. */
-const v1IntoRoom = ({ cube, enters }, start) => {
+/**
+ * V1 or a clip, an ordinary picture, into an HDR film: each stretch a camera's
+ * table has by that, the rest as it is on an ordinary screen. Times as the
+ * looks have them, or on the clip's own clock; its first picture is at `start`.
+ */
+const v1IntoRoom = ({ cube, enters }, start, { clear = false, until = Infinity } = {}) => {
+  // One table for all that is shown of it: nothing to switch.
+  const whole = enters.find((e) => e.start <= start + 0.0005 && e.end >= until - 0.0005);
+  if (whole) return ordinaryIn(whole.cube, { clear });
   const when = enters.map((e, n) => {
     const on = (x) => `between(t,${Math.max(0, x.start - start).toFixed(3)},${(x.end - start).toFixed(3)})`;
     // Two that meet: the frame where they do is the first one's.
     return [on(e), ...enters.slice(0, n).map((x) => `not(${on(x)})`)].join('*');
   });
-  const [format, plain, written] = ordinaryIn(cube, { on: when.length ? `not(${when.map((w) => `(${w})`).join('+')})` : '' });
-  return [format, plain, ...enters.map((e, n) => ordinaryIn(e.cube, { on: when[n] })[1]), written];
+  const [format, plain, ...written] = ordinaryIn(cube, { clear, on: when.length ? `not(${when.map((w) => `(${w})`).join('+')})` : '' });
+  return [format, plain, ...enters.map((e, n) => ordinaryIn(e.cube, { clear, on: when[n] })[1]), ...written];
 };
 
 /** "talk - Hindi.mp4", or "talk - Hindi 2.mp4" when that is taken, in `folder` (`ext`: mp4, mov, webm). */
@@ -1888,14 +1909,15 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
   }
   const streams = readStreams(videoReport);
   if (videoFrom > 0 && streams.duration) streams.duration += videoFrom;
+  const shown = clipPictureSize(videoReport);
   const fps = reportFps(videoReport);
   if (!streams.width || !streams.height) throw new ApiError('This video has no picture to export.', { status: 422, code: 'no_video' });
   const originalDb = original !== null && streams.audioCodec ? original : null;
   const duck = Boolean(request.duck) && (tracks.length > 0 || originalDb !== null);
 
   const even = (n) => Math.max(2, Math.round(n / 2) * 2);
-  const width = even(Number(request.width) || streams.width);
-  const height = even(Number(request.height) || streams.height);
+  const width = even(Number(request.width) || shown.width);
+  const height = even(Number(request.height) || shown.height);
   if (width > 7680 || height > 4320) throw new ApiError('That size is larger than 8K.', { status: 400, code: 'too_large' });
   const quality = QUALITIES.includes(request.quality) ? request.quality : 'standard';
   const start = Math.max(0, Number(request.start) || 0);
@@ -1946,7 +1968,7 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
     if (!keepsHdr) clip.matrix = size.matrix;
     if (size.clear) clip.decoder = size.clear;
     if (!size.width || !size.height) throw new ApiError(`A video clip (${path.basename(clip.file)}) has no picture to export.`, { status: 422, code: 'no_video' });
-    Object.assign(clip, { width: size.width, height: size.height, ...(size.duration !== undefined && { duration: size.duration }) });
+    Object.assign(clip, { width: size.width, height: size.height, ...(size.square && { square: true }), ...(size.duration !== undefined && { duration: size.duration }) });
   }
 
   let concat = null;
@@ -1965,13 +1987,13 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
     const cw = even(Number(request.crop.width));
     const ch = even(Number(request.crop.height));
     const path = Array.isArray(request.crop.path) ? request.crop.path.slice(0, 2000) : [];
-    if (!(cw > 0 && ch > 0 && cw <= streams.width && ch <= streams.height) || path.some((p) => !Number.isFinite(Number(p?.t)) || !Number.isFinite(Number(p?.x)) || !Number.isFinite(Number(p?.y)))) {
+    if (!(cw > 0 && ch > 0 && cw <= shown.width && ch <= shown.height) || path.some((p) => !Number.isFinite(Number(p?.t)) || !Number.isFinite(Number(p?.x)) || !Number.isFinite(Number(p?.y)))) {
       throw new ApiError('The frame does not fit this video: set it again.', { status: 400, code: 'bad_crop' });
     }
     crop = {
       width: cw,
       height: ch,
-      path: path.map((p) => ({ t: Number(p.t), x: Math.min(Math.max(Number(p.x), 0), streams.width - cw), y: Math.min(Math.max(Number(p.y), 0), streams.height - ch) })),
+      path: path.map((p) => ({ t: Number(p.t), x: Math.min(Math.max(Number(p.x), 0), shown.width - cw), y: Math.min(Math.max(Number(p.y), 0), shown.height - ch) })),
     };
   }
   const looks = lookSettings(request.looks, start, end);
@@ -2003,8 +2025,9 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
     const enters = Array.isArray(request.enter) ? lookSettings(request.enter, start, end).filter((e) => e.lut) : [];
     for (const [n, e] of enters.entries()) await writeLookFiles(e, dir, `enter_${n}`);
     for (const [n, clip] of inserts.entries()) {
-      if (clip.enter) await writeLookFiles(clip.enter, dir, `clip_enter_${n}`);
-      clip.roomCube = filterPath(clip.enter?.lutFile ?? roomCube);
+      for (const [k, e] of (clip.enter ?? []).entries()) await writeLookFiles(e, dir, `clip_enter_${n}_${k}`);
+      clip.roomCube = filterPath(roomCube);
+      clip.roomEnters = (clip.enter ?? []).map((e) => ({ start: e.start, end: e.end, cube: filterPath(e.lutFile) }));
     }
     room = { kind: roomKind, cube: filterPath(roomCube), enters: enters.map((e) => ({ start: e.start, end: e.end, cube: filterPath(e.lutFile) })) };
   }
@@ -2034,7 +2057,7 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
       const run = (args) => runWithProgress(binary, args, { signal });
       const still = async (number, name) => {
         const file = path.join(dir, name);
-        await run(['-hide_banner', '-loglevel', 'error', '-y', '-ss', Math.max(0, (number + 0.5) * frame - videoFrom).toFixed(4), '-i', video, '-frames:v', '1', ...(hdr ? ['-vf', HDR_TO_NORMAL] : matrix ? ['-vf', `scale=in_color_matrix=${matrix},format=rgb24`] : []), file]);
+        await run(['-hide_banner', '-loglevel', 'error', '-y', '-ss', Math.max(0, (number + 0.5) * frame - videoFrom).toFixed(4), '-i', video, '-frames:v', '1', ...(hdr ? ['-vf', roomKind ? `${hdrRead(hdr)},scale=in_color_matrix=bt709,format=rgb24` : HDR_TO_NORMAL] : matrix ? ['-vf', `scale=in_color_matrix=${matrix},format=rgb24`] : []), file]);
         if (!fs.existsSync(file)) throw new Error('no picture there');
         return file;
       };
@@ -2118,6 +2141,10 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
   const immersive = request.master?.layout === '7.1.4';
   if (immersive && codec !== 'prores') throw badRequest('Choose ProRes MOV for 12-channel PCM.');
   const audioArgs = exportAudioArgs(codec, request.audioKbps, immersive ? 48000 : request.sampleRate);
+  // Its key would have to be worked out on two pictures of it at once.
+  if (roomKind && ((hdr && mainFx.some((fx) => fx.chroma && !fx.madeFile)) || inserts.some((clip) => clip.hdr && clip.chroma && !clip.madeFile))) {
+    throw new ApiError('A green screen on a video filmed in HDR cannot go in an HDR film yet. Choose H.264 or H.265 for this one.', { status: 400, code: 'hdr_green_screen' });
+  }
   const copyVideo = !runs && !(streams.duration && end > streams.duration) && !LOUDNESS_TARGETS[request.loudness] && codec === 'h264' && !outFps && !fixedRate && !blank && !keep && !concat && !crop && inserts.length === 0 && looks.length === 0 && noise.length === 0 && cutFx.length === 0 && v1Fades.length === 0 && mainFx.length === 0 && persons.length === 0 && !hdr && !transform && !(mainBlur > 0) && start === 0 && lead === 0 && width === even(streams.width) && height === even(streams.height);
   const output = path.join(dir, `out.${ext}`);
   const onTime = (seconds) => onProgress?.(Math.min(0.999, seconds / (keptSeconds + lead)));

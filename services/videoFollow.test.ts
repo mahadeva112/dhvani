@@ -103,7 +103,21 @@ test('paused, the picture goes to the exact frame at the clock rate', () => {
   assert.equal(Math.floor(onFrame(worked) * 25), 40);
   assert.equal(Math.floor(onFrame(1.6) * 25), 40);
   assert.equal(v.playbackRate, 1);
-  assert.equal(followClock(v, 10.055, false, 1, state, 0), 'still');
+  assert.equal(followClock(v, 10.0515, false, 1, state, 0), 'still');
+});
+
+test('each step of a frame moves a standing picture, at 23.976 as at 60 a second', () => {
+  for (const fps of [24000 / 1001, 25, 60000 / 1001, 60]) {
+    const state = createFollowState();
+    const v = fakeVideo(0);
+    const shown = (n: number) => Math.floor(v.currentTime * fps + 1e-6) === n;
+    for (let n = 1; n <= 60; n++) {
+      assert.equal(followClock(v, n / fps, false, 1, state, 0), 'seek', `${fps}: frame ${n}`);
+      assert.ok(shown(n), `${fps}: ${v.currentTime} is not frame ${n}`);
+      assert.equal(followClock(v, n / fps, false, 1, state, 0), 'still');
+    }
+    for (let n = 59; n >= 0; n--) assert.ok(followClock(v, n / fps, false, 1, state, 0) === 'seek' && shown(n), `${fps}: back to ${n}`);
+  }
 });
 
 test('rates follow a faster clock in coarse steps of it', () => {

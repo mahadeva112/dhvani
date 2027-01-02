@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { ListFilter, SlidersHorizontal } from 'lucide-react';
 import { StableLabel } from './StableLabel';
@@ -10,6 +10,7 @@ import { SmartBinWindow } from './SmartBinWindow';
 import { inSmartBin, isUsed, newRule, readSmartBins, saveSmartBins, sayRules, type SmartBin } from '../services/smartBins';
 import { STILL_SECONDS, mediaKey, mediaLength, mediaName, type MediaItem, type VideoInsert } from '../services/videoEdit';
 
+import { binWorkOf } from '../services/binWork';
 import { makeSequence, picturesApart, type PictureSequence } from '../services/pictureSequence';
 import { fpsLabel, timecodeFps } from '../services/timecode';
 import { ownSize, playFile } from '../services/playFile';
@@ -209,8 +210,12 @@ const MediaSkim: React.FC<{ file: File; duration: number; from?: number }> = ({ 
 };
 
 export const MediaBin: React.FC<{
+  /** What it is bringing in goes on under this name while the panel is away. */
+  project: string;
   items: MediaItem[];
   onChange: (items: MediaItem[]) => void;
+  /** Puts files in beside what is there by then, which may be minutes after they were given. */
+  onAdd: (added: MediaItem[]) => void;
   /** The clips on V2 and up: how often each file is used, and files dropped straight on the timeline. */
   inserts: VideoInsert[];
   /** The dub's own video, on V1. */
@@ -231,9 +236,11 @@ export const MediaBin: React.FC<{
   optimize?: PoolOptimize;
   onOriginal?:()=>void;
   onRelink?:(pairs:{old:MediaItem;next:MediaItem}[])=>void;
-}> = ({ items, onChange, inserts, source, onAddVideo, onAddAudio, onAppend, onOpen, only, query, onAddMade,onOriginal,onRelink,optimize }) => {
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+}> = ({ project, items, onChange, onAdd, inserts, source, onAddVideo, onAddAudio, onAppend, onOpen, only, query, onAddMade,onOriginal,onRelink,optimize }) => {
+  const work = binWorkOf(project);
+  const { busy, message, asked: questions } = useSyncExternalStore(work.subscribe, work.get);
+  const setMessage = (text: string | null) => work.set({ message: text });
+  const asked = questions[0] ?? null;
   const [bin,pickBin]=useState('All')
   const [list, setList] = useState(readView);
   const showAs = (asList: boolean) => {
@@ -277,29 +284,24 @@ export const MediaBin: React.FC<{
     return { used: count, loose: extra };
   }, [inserts, items]);
 
-  const waiting = useRef<{ files: File[]; bin: string; asOne: PictureSequence[]; asPictures: boolean }[]>([]);
-  const currentItems = useRef(items);
-  currentItems.current = items;
-  useEffect(() => {
-    if (busy) return;
-    const next = waiting.current.shift();
+  /** Done with one: the next that came meanwhile. */
+  const freed = () => {
+    const [next, ...rest] = work.get().waiting;
+    work.set({ busy: false, waiting: rest });
     if (next) void bringIn(next.files, next.bin, next);
-  }, [busy]);
-
-  /** Numbered photographs, or a render: the user says which. */
-  const [asked, setAsked] = useState<{ sequences: PictureSequence[]; bin: string } | null>(null);
+  };
   const bringIn = async (given: File[], destination = bin, { asOne = [] as PictureSequence[], asPictures = false } = {}) => {
     const apart = asPictures ? { sure: [], ask: [], rest: given } : picturesApart(given);
     const sequences = [...apart.sure, ...asOne];
-    if (apart.ask.length > 0) setAsked({ sequences: apart.ask, bin: destination });
+    if (apart.ask.length > 0) work.set({ asked: [...work.get().asked, { sequences: apart.ask, bin: destination }] });
     let files = apart.rest;
     if (!files.length && !sequences.length) return;
-    if (busy) {
-      waiting.current.push({ files: given, bin: destination, asOne, asPictures });
+    if (work.get().busy) {
+      // What was asked about is asked about once: only the rest waits.
+      work.set({ waiting: [...work.get().waiting, { files, bin: destination, asOne: sequences, asPictures: true }] });
       return;
     }
-    setBusy(true);
-    setMessage(null);
+    work.set({ busy: true, message: null });
     const held = new Set(items.map((item) => mediaKey(item.file)));
     const added: MediaItem[] = [];
     const notes: string[] = [];
@@ -329,9 +331,9 @@ export const MediaBin: React.FC<{
       held.add(mediaKey(file));
       added.push({ id: crypto.randomUUID(), file, kind, ...read,...(destination.startsWith('bin:')?{bin:destination.slice(4)}:{}) });
     }
-    if (added.length > 0) onChange([...currentItems.current, ...added]);
+    if (added.length > 0) onAdd(added);
     setMessage(notes.length > 0 ? notes.join(' ') : null);
-    setBusy(false);
+    freed();
   };
 
   const fromOutside = (e: React.DragEvent) => [...e.dataTransfer.types].includes('Files') && ![...e.dataTransfer.types].includes(MEDIA_DRAG_TYPE);
@@ -378,8 +380,8 @@ export const MediaBin: React.FC<{
     folder(null);move(null)
   }
   const relinkFiles = async (selected: File[]) => {
-    if (!selected.length || !onRelink) return;
-    setBusy(true);
+    if (!selected.length || !onRelink || work.get().busy) return;
+    work.set({ busy: true });
     try {
       const pairs: { old: MediaItem; next: MediaItem }[] = [];
       for (const file of selected) {
@@ -388,7 +390,7 @@ export const MediaBin: React.FC<{
         if (!matches.length) continue;
         if (matches.length !== 1 || selected.filter(same).length !== 1) throw new Error(`More than one file is called ${file.name}. Relink it by itself.`);
         const old = matches[0];
-        const info = kindOf(file) === old.kind && (await readMedia(file, old.kind));
+        const info = kindOf(file) === old.kind && (await readMedia(file, old.kind, (share) => setMessage(makingCopy(file, share))));
         if (!info) throw new Error(`${file.name} cannot play here.`);
         pairs.push({ old, next: { ...old, ...info, file } });
       }
@@ -399,7 +401,7 @@ export const MediaBin: React.FC<{
     } catch (err) {
       setMessage(err instanceof Error ? err.message : String(err));
     } finally {
-      setBusy(false);
+      freed();
     }
   };
   const relinkOne = async (file: File | undefined) => {
@@ -407,7 +409,7 @@ export const MediaBin: React.FC<{
     if (!file || !old) return;
     try {
       if (kindOf(file) !== old.kind) throw new Error('Choose the same kind of file.');
-      const info = await readMedia(file, old.kind);
+      const info = await readMedia(file, old.kind, (share) => setMessage(makingCopy(file, share)));
       if (!info) throw new Error(`${file.name} cannot play here.`);
       onRelink?.([{ old, next: { ...old, ...info, file } }]);
       setMessage(null);
@@ -560,7 +562,7 @@ export const MediaBin: React.FC<{
         hidden
         multiple
         type="file"
-        accept="image/*,video/*"
+        accept={VIDEO_ACCEPT}
         onChange={(e) => {
           const chosen = [...(e.currentTarget.files ?? [])];
           e.currentTarget.value = '';
@@ -699,7 +701,7 @@ export const MediaBin: React.FC<{
                   type="button"
                   onClick={() => {
                     const { sequences, bin: into } = asked;
-                    setAsked(null);
+                    work.set({ asked: questions.slice(1) });
                     void bringIn(one ? [] : sequences.flatMap((s) => s.files), into, one ? { asOne: sequences } : { asPictures: true });
                   }}
                   className={`h-7 px-2.5 shrink-0 whitespace-nowrap rounded-md text-[11px] font-medium cursor-default ${one ? 'bg-indigo-600 hover:bg-indigo-500 text-white' : 'border border-slate-700 text-slate-200 hover:bg-slate-800'}`}
@@ -707,6 +709,9 @@ export const MediaBin: React.FC<{
                   {label}
                 </button>
               ))}
+              <button type="button" onClick={() => work.set({ asked: questions.slice(1) })} title="Leave them out" aria-label="Leave these pictures out" className="h-7 w-7 shrink-0 grid place-items-center rounded-md text-slate-400 hover:text-slate-100 hover:bg-slate-800 cursor-default">
+                <X className="w-3.5 h-3.5" />
+              </button>
             </div>
           )}
           {message && (

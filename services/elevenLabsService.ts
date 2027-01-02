@@ -1,3 +1,4 @@
+import { isVideoFile } from './videoName.ts';
 import { apiAudio, apiAudioUpload, apiGet, apiJson, apiUpload, DhvaniApiError } from './apiClient';
 import { isCartesiaVoice, synthesizeWithCartesia, cartesiaDelivery, type CartesiaVoicePrefs } from './cartesiaService';
 import type { AudioEffects } from './audioEffects';
@@ -578,7 +579,7 @@ export const startElevenTranslate = async (
   };
   // Only a video: its sound kept on the server is what the server would take from it anyway, so it
   // is not uploaded again. One the server no longer keeps is refused before anything reaches ElevenLabs.
-  if (originalId && file.type.startsWith('video/')) {
+  if (originalId && isVideoFile(file)) {
     try {
       return await send(true);
     } catch (err) {

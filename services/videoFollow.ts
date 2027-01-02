@@ -100,8 +100,8 @@ export const CHASE_LOOK = 700;
 const SLOWEST = 0.0625;
 /** A clock read this much elsewhere than it should be was moved by hand. */
 const MOVED = 0.25;
-/** A paused picture is put on the exact frame. */
-const PAUSED_TOLERANCE = 1 / 60;
+/** A paused picture is put on the exact frame: this is a quarter of one at 60 a second, as each step there must move it. */
+const PAUSED_TOLERANCE = 0.004;
 
 /**
  * The rate that brings a picture `drift` seconds ahead (negative: behind)
@@ -152,7 +152,7 @@ export const followClock = (
     forget(state);
     settle(state);
     if (v.playbackRate !== base) v.playbackRate = base;
-    if (Math.abs(v.currentTime - target) <= PAUSED_TOLERANCE) return 'still';
+    if (Math.abs(v.currentTime - onFrame(target)) <= PAUSED_TOLERANCE) return 'still';
     state.seekAskedAt = now;
     v.currentTime = onFrame(target);
     return 'seek';
