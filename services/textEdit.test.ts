@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { splitText } from './clipEdit.ts';
-import { joinTexts, MIN_TEXT, moveText, rollTexts, textMeeting, textRow, trimText } from './textEdit.ts';
+import { joinTexts, MIN_TEXT, moveText, putTexts, secondRoom, rollTexts, textMeeting, textRow, trimText } from './textEdit.ts';
+import { lookOfText } from './secondSubtitles.ts';
 import type { TextItem } from './textOverlay.ts';
 
 const text = (id: string, start: number, end: number, more: Partial<TextItem> = {}): TextItem => ({ id, text: id, start, end, animIn: 'fade', animOut: 'fade', behind: false, ...more }) as TextItem;
@@ -80,4 +81,37 @@ test('the halves of a cut text join, two different texts do not', () => {
   assert.deepEqual(joinTexts(halves, 'a'), [text('a', 0, 4)]);
   assert.equal(joinTexts([halves[0], { ...halves[1], text: 'other' }], 'a'), null);
   assert.equal(joinTexts(halves, 'b'), null);
+});
+
+test('a T1 edge goes over a text that only touches it, and takes along the other half of its cut', () => {
+  assert.equal(times(trimText([text('a', 0, 4), text('b', 4, 9)], 'a', 'end', 8).texts), 'a0-8 b4-9');
+  assert.equal(times(trimText(splitText(text('a', 0, 8), 4, 'b')!, 'a', 'end', 6).texts), 'a0-6 b6-8');
+});
+
+test('second subtitles moved together stop at the others, and a copy put in makes its own room', () => {
+  const list = [second('a', 0, 2), second('b', 2, 4), second('c', 5, 7), text('t', 3, 9)];
+  assert.deepEqual(secondRoom(list, new Set(['a'])), { lo: -Infinity, hi: 0 });
+  assert.deepEqual(secondRoom(list, new Set(['a', 'b', 't'])), { lo: -Infinity, hi: 1 });
+  assert.deepEqual(secondRoom(list, new Set(['t'])), { lo: -Infinity, hi: Infinity });
+  assert.equal(times(putTexts(list, [second('k', 2, 3)])), 'a0-2 k2-3 b3-4 t3-9 c5-7');
+});
+
+test('two texts alike but stuck to different things do not join; halves of a stuck one do', () => {
+  const follow = (from: number, ref: number) => ({ fps: 25, from, ref, aspect: 1, path: [] }) as unknown as TextItem['follow'];
+  assert.equal(joinTexts([text('a', 0, 2, { text: 'x', follow: follow(0, 1) }), text('b', 2, 4, { text: 'x', follow: follow(-2, 2) })], 'a'), null);
+  const whole = text('a', 1, 5, { follow: follow(0, 1) });
+  assert.deepEqual(joinTexts(splitText(whole, 3, 'b')!, 'a'), [whole]);
+});
+
+test('an animated second subtitle is not cut around another: it keeps its longer side', () => {
+  const out = putTexts([second('y', 2, 8, { preset: 'x' })], [second('x', 3, 4)]);
+  assert.equal(times(out), 'x3-4 y4-8');
+});
+
+test('a long second subtitle joined again is in two lines, and a half\'s look makes no other a half', () => {
+  const item = second('a', 0, 4, { text: 'the first line is about this long\nand the second one is the same' });
+  const back = joinTexts(splitText(item, 2, 'b')!, 'a')!;
+  assert.equal(back[0].text.split('\n').length, 2);
+  assert.equal(back[0].text.replace(/\s+/g, ' '), item.text.replace(/\s+/g, ' '));
+  assert.equal('twin' in lookOfText({ ...item, twin: true }), false);
 });

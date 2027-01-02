@@ -729,10 +729,10 @@ export const describeProjectChange = (before: HistoryState, after: HistoryState)
   }
   if (changed.includes('videoInserts')) return listChange(before.videoInserts, after.videoInserts, 'clip', 'clips', 'insert');
   if (changed.includes('syncChangedVoices')) return { label: 'Voice changer' };
-  if (changed.includes('videoTexts') && before.videoTexts?.length === after.videoTexts?.length) {
+  if (changed.includes('videoTexts') && before.videoTexts && after.videoTexts && before.videoTexts.length === after.videoTexts.length) {
     // Trimmed or moved in time: a step of its own each time, as the captions'.
-    const was = new Map((before.videoTexts ?? []).map((t) => [t.id, t]));
-    if (after.videoTexts!.every((t) => was.has(t.id)) && after.videoTexts!.some((t) => t.start !== was.get(t.id)!.start || t.end !== was.get(t.id)!.end)) return { label: 'Text timing' };
+    const was = new Map(before.videoTexts.map((t) => [t.id, t]));
+    if (after.videoTexts.every((t) => was.has(t.id)) && after.videoTexts.some((t) => t.start !== was.get(t.id)!.start || t.end !== was.get(t.id)!.end)) return { label: 'Text timing' };
   }
   if (changed.includes('videoTexts')) return listChange(before.videoTexts, after.videoTexts, 'text', 'texts', 'text');
   if (changed.includes('videoLooks')) return listChange(before.videoLooks, after.videoLooks, 'look', 'looks', 'look');

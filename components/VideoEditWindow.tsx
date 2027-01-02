@@ -168,7 +168,7 @@ import type { ChangeVideoInserts } from '../services/videoInsertAudio';
 import { SubtitleEditor, loadMaxCps } from './SubtitleEditor';
 import type { BatchJob, EditedSubtitle, TimelineNote } from '../types';
 import { subtitleStats, type WordTime } from '../services/subtitleEdits';
-import { joinTexts, MIN_TEXT, moveText, rollTexts, textMeeting, trimText } from '../services/textEdit';
+import { joinTexts, MIN_TEXT, moveText, putTexts, rollTexts, secondRoom, textMeeting, trimText } from '../services/textEdit';
 import { captionGripAt, captionsMeet, joinCaptions, moveCaptions, onItsWords, pickedAgain, rollCaptions, splitCaptionAt, trimCaption, type CaptionGrip } from '../services/captionEdit';
 import { CaptionOverlay, SAFE_PLATFORMS, type SafePlatform, type WordTimingState } from './CaptionLook';
 import { ScreenBoxes, ScreenTextInspector, ScreenTextPanel, useScreenText } from './ScreenTextPanel';
@@ -1907,7 +1907,7 @@ export const VideoEditWindow: React.FC<{
   linkKeys.current = { linked: captionsLinked, change: onCaptionsLinkedChange };
   const editKeys = useRef({ swap: (_way: 1 | -1) => {}, blade: false, setBlade: (_on: boolean) => {}, split: (): boolean => false, join: (): boolean => false, mute: (): boolean => false, retake: (): boolean => false, remove: (_ripple: boolean): boolean => false, loop: () => {}, trimHere: (_edge: 'start' | 'end') => {}, switchPicked: (): boolean => false });
   /** Ctrl + A / C / V, , and . , Delete and Esc on what is picked: filled in further down. */
-  const groupKeys = useRef({ selectAll: () => {}, copy: () => {}, cut: () => {}, paste: () => {}, canPaste: (): boolean => false, nudge: (_frames: number) => {}, remove: (_ripple?: boolean) => {}, removePicked: () => {}, onCaption: (): boolean => false, duplicate: () => {}, clear: () => {}, count: (): number => 0 });
+  const groupKeys = useRef({ selectAll: () => {}, copy: () => {}, cut: () => {}, paste: () => {}, canPaste: (): boolean => false, nudge: (_frames: number) => {}, remove: (_ripple?: boolean) => {}, removePicked: () => {}, onCaption: (): boolean => false, onText: (): boolean => false, duplicate: () => {}, clear: () => {}, count: (): number => 0 });
   /**
    * J/K/L as Resolve's shuttle (pack 2, 2026-12-17). L plays, and again 2×, 4×, 8× (on the player's own speed);
    * J plays backwards the same way, by putting the playhead back a little every frame (the sound stays quiet,
@@ -2122,7 +2122,7 @@ export const VideoEditWindow: React.FC<{
       else if (group.count() > 1 && e.key === 'Escape') group.clear();
       else if (!mod && e.altKey && !e.shiftKey && k === 'x' && !inSource) rangeKeys.current.clear();
       // A caption or a text picked: that one, as Resolve cuts what is picked.
-      else if (mod && !e.shiftKey && !e.altKey && k === 'b' && (picking === 'text' || (picking === 'caption' && group.onCaption()))) done = editKeys.current.split();
+      else if (mod && !e.shiftKey && !e.altKey && k === 'b' && ((picking === 'text' && group.onText()) || (picking === 'caption' && group.onCaption()))) done = editKeys.current.split();
       else if (mod && !e.shiftKey && !e.altKey && k === 'b') {
         // Every track at the playhead, as Resolve's Ctrl + B: the clips over V1, and V1 itself.
         const clipsCut = lane.cutAtPlayhead({ quiet: true });
@@ -3497,7 +3497,7 @@ export const VideoEditWindow: React.FC<{
           side: mate ? 'cut' : edge,
           by: at - was,
           ...(!mate && { length: now.end - now.start }),
-          note: !short ? hit?.mark.name ?? null : mate || !out || textMeeting(list, item, edge) ? 'no shorter than this' : edge === 'start' && at < 0.001 ? 'the timeline starts here' : 'the next subtitle is here',
+          note: !short ? hit?.mark.name ?? null : edge === 'start' && at < 0.001 ? 'the timeline starts here' : mate || !out || textMeeting(list, item, edge) ? 'no shorter than this' : 'the next subtitle is here',
           stuck: short,
         },
         at: short || hit ? at : null,
@@ -5009,6 +5009,10 @@ export const VideoEditWindow: React.FC<{
       while (after < caps.length && capsIn.has(after)) after++;
       room.push((after < caps.length ? caps[after].start : Math.max(total, caps[n].end)) - caps[n].end);
     }
+    // The second subtitles stop at each other too: they show one at a time.
+    const seconds = secondRoom(textsRef.current, new Set(m.texts.map((t) => t.id)));
+    lo = Math.max(lo, seconds.lo);
+    if (seconds.hi < Infinity) room.push(seconds.hi);
     return { lo: Math.min(0, lo), hi: room.length ? Math.max(0, Math.min(...room)) : 0, edges: [...starts, ...m.clips.map((c) => videoInsertEnd(c, insertLimit)), ...m.texts.map((t) => t.end), ...m.looks.map((l) => l.end), ...m.captions.map((n) => caps[n].end)] };
   };
   const msOf = (t: number) => Math.round(t * 1000) / 1000;
@@ -5089,7 +5093,7 @@ export const VideoEditWindow: React.FC<{
         const start = msOf(Math.max(0, at + t.start - first));
         return { ...textFrom(t, start), id: crypto.randomUUID(), end: msOf(start + len) };
       });
-      onTextsChange([...textsRef.current, ...fresh].sort((a, b) => a.start - b.start));
+      onTextsChange(putTexts(textsRef.current, fresh));
       made.push(...fresh.map((t) => `t:${t.id}`));
     }
     if (c.looks.length > 0) {
@@ -5279,6 +5283,7 @@ export const VideoEditWindow: React.FC<{
     nudge: (frames: number) => shiftKeysBy(pickedKeys(), frames / timecodeFps()),
     remove: (ripple = false) => removeKeys(multiRef.current, ripple),
     onCaption: () => Boolean(captionsRef.current[picked]),
+    onText: () => textPicked !== null,
     removePicked: () => {
       const keys = pickedKeys();
       if (keys.length > 0) removeKeys(keys);
@@ -5293,7 +5298,7 @@ export const VideoEditWindow: React.FC<{
       const by = msOf(Math.max(...all.map((s) => s[1])) - Math.min(...all.map((s) => s[0])));
       const made: string[] = m.clips.length ? insertLane.pasteClips(m.clips, Math.min(...m.clips.map((c) => c.start)) + by).map((id) => `c:${id}`) : [];
       const texts2 = m.texts.map((t) => ({ ...textFrom(t, msOf(t.start + by)), id: crypto.randomUUID(), end: msOf(t.end + by) }));
-      if (texts2.length) onTextsChange([...textsRef.current, ...texts2].sort((a, b) => a.start - b.start));
+      if (texts2.length) onTextsChange(putTexts(textsRef.current, texts2));
       const looks2 = m.looks.map((l) => ({ ...l, id: crypto.randomUUID(), start: msOf(l.start + by), end: msOf(l.end + by) }));
       if (looks2.length) changeLooks([...looks, ...looks2]);
       made.push(...texts2.map((t) => `t:${t.id}`), ...looks2.map((l) => `l:${l.id}`));
@@ -5341,7 +5346,7 @@ export const VideoEditWindow: React.FC<{
   };
   const sub2Look = (item: TextItem) => {
     const look = lookOfText(item);
-    onTextsChange(textsRef.current.map((t) => (t.sub2 ? { ...look, id: t.id, text: t.text, start: t.start, end: t.end, sub2: true } : t)));
+    onTextsChange(textsRef.current.map((t) => (t.sub2 ? { ...look, id: t.id, text: t.text, start: t.start, end: t.end, sub2: true, ...(t.twin && { twin: true }) } : t)));
   };
   const sub2File = () => {
     const input = document.createElement('input');
@@ -5456,7 +5461,7 @@ export const VideoEditWindow: React.FC<{
         const len = item.end - item.start;
         const start = msOf(Math.max(0, Math.min(length - len, item.end)));
         const copy = { ...textFrom(item, start), id: crypto.randomUUID(), end: msOf(start + len) };
-        onTextsChange([...textsRef.current, copy].sort((a, b) => a.start - b.start));
+        onTextsChange(putTexts(textsRef.current, [copy]));
         setSelectedTextId(copy.id);
         setFocus('text');
       };
