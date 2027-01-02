@@ -542,6 +542,10 @@ export interface BatchJob {
   captionCues?: import('./services/formats').FormatCues | null;
   /** The format on this video (services/formats.ts): what it put here, and what was there before, until it is kept. */
   videoFormat?: import('./services/formats').PutFormat | null;
+  /** The user's own end slide on this video (services/endSlide.ts): the clips it lies on, or that none is wanted here. */
+  endSlide?: import('./services/endSlide').EndSlideState | null;
+  /** How the original ends, found once in its video (server/lib/endSlideFind.js). Not in the undo history. */
+  endingFound?: import('./services/endSlide').EndingFound | null;
   /** Video edit's Story: the raw footage as it was looked through and what was asked for (services/story.ts); the films are timelines. */
   videoStory?: import('./services/story').VideoStory | null;
   /** Video edit's timelines when there are several (services/timelines.ts): the open one's fields are the project's own. */

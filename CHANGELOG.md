@@ -7,6 +7,20 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Your end slide, by itself
+
+- **The slide a video closes on is put in your language by itself.** Give your end slide once in Video edit › Media
+  (9:16, 3:4, 1:1 and 16:9 together; each goes to its own shape), and after every Dub & sync it goes over the
+  original's own: from the same moment and as long, so a reel stays as long as its original. How the original ends is
+  found in its last seconds, on your computer, with no AI and no credits.
+- **It goes with the dub.** When the last line runs over, the slide waits for it on the talk's last picture, and still
+  ends with the original; on a wide video at least 5 seconds stay for YouTube's end screen.
+- **A moving logo at the end is never covered by itself**, and a video with no end slide gets none: Media › End slide
+  says what it found, with one button to cover it or add yours after the end.
+- **In the Inspector**: as long as the original's or your own seconds, and what is heard with it. A video slide a
+  little shorter or longer is sped or slowed to fit; much shorter, its last picture stays.
+- **Dub many and the dubs AI apps ask for** have it in their MP4 as well.
+
 ### The player never stays stuck after a drag
 
 - **A jump that fails no longer stops the player for good.** Dragging the playhead quickly could make a jump in the original's sound fail ("demuxer seek failed"). That sound is the player's clock, so Space then did nothing until the page was loaded again. The sound is now opened again and plays on from the same place (`services/mediaRevive.ts`); the videos on V1 and the tracks do the same. Each time is written in the log, and a file that keeps failing stops the player rather than showing it as playing.

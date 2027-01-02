@@ -43,6 +43,7 @@ export const HISTORY_FIELDS = [
   'syncMarkers',
   'syncSeed',
   'syncEpoch',
+  'endSlide',
   'subtitleEdits',
   'captionStyle',
   'videoRuns',
@@ -89,6 +90,7 @@ const OTHER_FIELDS = [
  * them as they are.
  */
 const EXTRA_FIELDS = [
+  'endSlide',
   'subtitleEdits',
   'captionStyle',
   'videoRuns',
@@ -701,6 +703,7 @@ export const describeProjectChange = (before: HistoryState, after: HistoryState)
     if (keys.length > 0) return { label: `Retake ${lines(keys)} at the next Sync` };
   }
   if (changed.includes('videoTimelines')) return { label: 'Timeline' };
+  if (changed.includes('endSlide') && before.endSlide?.on !== after.endSlide?.on && !changed.includes('syncBank')) return { label: after.endSlide?.on ? 'End slide' : 'End slide taken off' };
   if (changed.includes('syncTakeChoices')) return { label: `Take chosen for ${lines(changedKeys(before.syncTakeChoices, after.syncTakeChoices))}` };
   if (changed.includes('syncEdits')) return { label: 'Audio edit' };
   if (changed.includes('syncSpeakerLevels')) return { label: 'Speaker level', key: 'levels' };

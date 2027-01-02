@@ -28,6 +28,8 @@ import { readStick, stickClipMask, stickTextTo, textSaid } from './services/agen
 import { followsSound } from './services/comp/heard';
 import { asksForIcon, changeCaptionStyle, changeText, iconOptions, newAgentText, textOptions, withAgentIcon } from './services/agentText';
 import { aspectOfJob } from './services/pictureAspect';
+import { withEndSlideFollowing } from './services/endSlide';
+import { endSlideAfterDub } from './services/endSlideStore';
 import { laidItem } from './services/motionStore';
 import { loadIcons } from './services/iconLibrary';
 import { kineticTexts, type KineticLine } from './services/kineticText';
@@ -208,7 +210,7 @@ const ORIGINAL_SAFE = 'Your file on this computer is unchanged, and the project 
 /** Milliseconds after the last edit before Natural is heard in the background. */
 const EXPRESSION_WAIT_MS = 3000;
 
-const VIEW_FIELDS = new Set<string>(['audioBuffer', 'synthAudioBuffer', 'syncedAudioBuffer', 'lastStep', 'syncOptions', 'syncTrackHeights', 'syncSnapOff', 'syncLockedLanes', 'captionLinkOff', 'voiceWords', 'expressionTags', 'translationRun', 'archive', 'clickup', 'memory', 'syncRenderDue']);
+const VIEW_FIELDS = new Set<string>(['audioBuffer', 'synthAudioBuffer', 'syncedAudioBuffer', 'lastStep', 'syncOptions', 'syncTrackHeights', 'syncSnapOff', 'syncLockedLanes', 'captionLinkOff', 'voiceWords', 'expressionTags', 'translationRun', 'archive', 'clickup', 'memory', 'syncRenderDue', 'endingFound']);
 
 /** A new id for a Sync's bank (syncEpoch), or a bank the server is to be sent. */
 const newSyncId = () =>
@@ -1238,6 +1240,8 @@ export default function App() {
   const autoRetakeStopRef = useRef<Record<string, boolean>>({});
   // Projects whose Sync just ended with Auto-fix after Sync on: it runs once the synced dub is in the project.
   const autoFixAfterSyncRef = useRef<Map<string, AutoFixLimits>>(new Map());
+  /** Projects just dubbed, which the user's end slide goes on by itself (services/endSlideStore.ts). */
+  const endSlideAfterSyncRef = useRef<Set<string>>(new Set());
   // `readJobId`: the continuous read in flight before the lines are placed, if the dub is voiced that way.
   const syncRunRef = useRef<{ jobId: string; projectId: string; controller: AbortController; readJobId?: string } | null>(null);
   /** The continuous read's progress, while the script is voiced in one take; null otherwise. */
@@ -1786,7 +1790,7 @@ export default function App() {
     setQueue((prev) =>
       prev.map((job) => {
         if (job.id === id) {
-          const asked = withCaptionsFollowing(job, change(job));
+          const asked = withEndSlideFollowing(job, withCaptionsFollowing(job, change(job)));
           // A dub file put in the project is the dub as it is now: no render of it is due any more.
           const followed = 'syncedBlob' in asked && job.syncRenderDue && !('syncRenderDue' in asked) ? { ...asked, syncRenderDue: false } : asked;
           if (Object.keys(followed).length === 0) return job;
@@ -5716,6 +5720,7 @@ export default function App() {
       // Auto-fix after Sync: once the synced dub is in the project (see the effect after runAutoFix).
       // Not after Sync changed lines only: the lines it held stay where they are.
       if (autoFix !== false && !activeJob.syncHeldLines?.length) autoFixAfterSyncRef.current.set(activeJob.id, autoFixLimitsOf({ autoFixMove, autoFixStretch }, fitsToVoice()));
+      if (!isEditOnly(activeJob)) endSlideAfterSyncRef.current.add(activeJob.id);
       const notices = [
         dropped.length > 0 &&
           `${dropped.length === 1 ? 'One line was' : `${dropped.length} lines were`} voiced again, so ${dropped.length === 1 ? 'its' : 'their'} hand edits were dropped.`,
@@ -6769,6 +6774,30 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [queue, syncingJobId]);
 
+  // The user's end slide after Sync: over the one the original closes on, once the dub is in the project. A step of its own, to undo.
+  const putEndSlideAfterSync = async (id: string) => {
+    const now = () => queueRef.current.find((j) => j.id === id);
+    const job = now();
+    const video = job && ((await getReviewVideo(id).catch(() => null)) ?? (job.file && isVideoFile(job.file) ? job.file : null));
+    if (!job || !video) return;
+    const made = await endSlideAfterDub(job, video, () => aspectOfJob(now() ?? job));
+    // Another timeline was opened meanwhile: this one is not the one it was made for.
+    if (!made || now()?.videoTimelines?.current !== job.videoTimelines?.current) return;
+    // Worked out before the change goes in: one that cannot be made changes nothing.
+    const put = made.put?.(now() ?? job) ?? {};
+    updateJobWith(id, () => ({ endingFound: made.found, ...put }), { label: 'End slide' });
+  };
+  useEffect(() => {
+    for (const id of [...endSlideAfterSyncRef.current]) {
+      const job = queue.find((j) => j.id === id);
+      if (job && (syncRunRef.current?.projectId === id || syncingJobId === id || !job.syncReport || WORKING.has(job.status))) continue;
+      endSlideAfterSyncRef.current.delete(id);
+      // The dub is made either way; Media › End slide says what was found and puts it on.
+      if (job) void putEndSlideAfterSync(id).catch((err) => console.warn('The end slide could not be put on by itself:', err));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [queue, syncingJobId]);
+
   /*
    * Ctrl+Z, and Ctrl+Shift+Z or Ctrl+Y, undo and redo the project from
    * anywhere, as in DaVinci Resolve: Video edit's inspector, the Cast, a
@@ -7475,6 +7504,8 @@ export default function App() {
     if (!imported) return null;
     const job = reviveSavedJob(imported);
     await saveJobToStorage(job);
+    // As its MP4 has it (server/lib/endSlideVideo.js).
+    endSlideAfterSyncRef.current.add(id);
     setQueue((prev) => [job, ...prev.filter((j) => j.id !== id)].sort(byNewest));
     await markAgentImported(jobId, id).catch(console.warn);
     void exportProject(job, [], {})
@@ -7500,6 +7531,8 @@ export default function App() {
           const job = reviveSavedJob(await batchProject(dub.id));
           await saveJobToStorage(job);
           id = job.id;
+          // As its MP4 has it (server/lib/endSlideVideo.js).
+          endSlideAfterSyncRef.current.add(id);
           setQueue((prev) => [job, ...prev.filter((j) => j.id !== job.id)].sort(byNewest));
           await batchProjectOpened(dub.id, job.id);
         }

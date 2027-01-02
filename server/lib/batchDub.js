@@ -28,6 +28,7 @@ import {
   takesOf,
   usualLimit,
 } from './batchShared.js';
+import { makeWithEndSlide } from './endSlideVideo.js';
 import { ffmpegBinary, isSupportedMedia, isVideoFile, probeDuration } from './media.js';
 import { pcmToWav } from './wav.js';
 import { diskSpace } from './diskSpace.js';
@@ -225,7 +226,7 @@ const floats = (pcm) => {
 /* ---------- The queue ---------- */
 
 export const createBatchQueue = ({ dir, api, extract, defaults = {}, tools = {} }) => {
-  const { sound = readSound, mux = muxVideo, probe = probeDuration, space = diskSpace } = tools;
+  const { sound = readSound, mux = muxVideo, withSlide = makeWithEndSlide, probe = probeDuration, space = diskSpace } = tools;
   /** The batch as it is on disk (state.json), or null. */
   let S = null;
   /** What each dub and file is doing now, to tell stale work from its successor. */
@@ -726,7 +727,14 @@ export const createBatchQueue = ({ dir, api, extract, defaults = {}, tools = {} 
     dub.note = null;
     if (kinds.has('mp4') && file.isVideo) {
       try {
-        await put(dub, 'mp4', '.mp4', (to) => mux(file.path, mix, to));
+        await put(dub, 'mp4', '.mp4', async (to) => {
+          // The user's end slide over the original's own, when one is kept for this language (endSlideVideo.js).
+          const { made, ending } = await withSlide({ video: file.path, audio: mix, out: to, language: dub.language, cues, report: d.report, ending: file.ending ?? null });
+          // How it ends is the same in every language: found once.
+          if (ending) file.ending = ending;
+          if (!made) await mux(file.path, mix, to);
+          if (!made && ending?.kind === 'moving') dub.note = 'The original ends with a moving picture, so your end slide was not put over it. Open the dub to put it on.';
+        });
       } catch (err) {
         logger.warn(`Dub many: the MP4 of ${file.name} → ${dub.language} could not be made: ${err.message}`);
         dub.note = `The MP4 could not be made: ${err.message}`;

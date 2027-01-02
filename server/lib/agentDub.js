@@ -8,6 +8,7 @@ import { spawn } from 'node:child_process';
 import http from 'node:http';
 import { isSupportedMedia, isVideoFile, ffmpegBinary, probeDuration, extractAudioTrack } from './media.js';
 import { config } from '../env.js';
+import { makeWithEndSlide } from './endSlideVideo.js';
 import { serializeSrt } from './srt.js';
 import { logger } from '../logger.js';
 
@@ -752,7 +753,8 @@ const runDub = async (job, { api }) => {
       job.message = 'Putting the dub on the video…';
       const out = path.join(job.outputDir, `${base}.mp4`);
       try {
-        await muxVideo(plan.file, job.files.audio, out);
+        const { made } = await makeWithEndSlide({ video: plan.file, audio: job.files.audio, out, language: plan.targetLanguage, cues: job.translated, report: synced.report });
+        if (!made) await muxVideo(plan.file, job.files.audio, out);
         job.files.video = out;
       } catch (err) {
         logger.warn(`Agent dub ${job.id}: the MP4 could not be made: ${err.message}`);
